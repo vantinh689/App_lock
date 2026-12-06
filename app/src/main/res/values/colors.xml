@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="primary">#1D4ED8</color>
+    <color name="primary_dark">#1E3A8A</color>
+    <color name="primary_container">#DBEAFE</color>
+    <color name="surface">#F8FAFC</color>
+    <color name="card_bg">#FFFFFF</color>
+    <color name="text_primary">#0F172A</color>
+    <color name="text_secondary">#475569</color>
+    <color name="danger">#DC2626</color>
+    <color name="danger_bg">#FEE2E2</color>
+    <color name="success">#16A34A</color>
+    <color name="success_bg">#DCFCE7</color>
+    <color name="warning">#D97706</color>
+    <color name="warning_bg">#FEF3C7</color>
+    <color name="overlay_bg">#F20F172A</color>
+    <color name="keypad_btn">#1E293B</color>
+    <color name="keypad_btn_stroke">#334155</color>
+    <color name="pin_dot_empty">#475569</color>
+    <color name="pin_dot_filled">#38BDF8</color>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KidGuard</string>
+    <string name="accessibility_service_label">KidGuard - Bảo vệ trẻ em</string>
+    <string name="accessibility_service_description">Phát hiện khi mở YouTube, trình duyệt web hoặc ứng dụng bị khóa và hiển thị màn hình yêu cầu mật khẩu phụ huynh.</string>
+    <string name="device_admin_label">KidGuard - Chống gỡ cài đặt</string>
+    <string name="device_admin_description">Ngăn trẻ nhỏ tự ý gỡ cài đặt ứng dụng KidGuard khỏi thiết bị.</string>
+</resources>
