@@ -1,5 +1,6 @@
 package com.kidguard.app.overlay
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -25,6 +26,7 @@ class LockOverlayManager(
 ) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var overlayView: View? = null
@@ -43,6 +45,11 @@ class LockOverlayManager(
 
     fun show(packageName: String, appLabel: String, reason: String) {
         mainHandler.post {
+            // Never draw KidGuard's overlay on top of the Android lock screen (biometric/pattern/PIN)
+            if (keyguardManager.isKeyguardLocked || keyguardManager.isDeviceLocked) {
+                dismissInternal()
+                return@post
+            }
             if (isShowing && currentBlockedPackage == packageName) {
                 overlayView?.findViewById<TextView>(R.id.tvLockedTitle)?.text = appLabel
                 overlayView?.findViewById<TextView>(R.id.tvLockedReason)?.text = reason

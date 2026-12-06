@@ -1,6 +1,7 @@
 package com.kidguard.app.service
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -23,6 +24,7 @@ class GuardAccessibilityService : AccessibilityService() {
 
     private lateinit var prefs: GuardPrefs
     private lateinit var overlayManager: LockOverlayManager
+    private lateinit var keyguardManager: KeyguardManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var launcherPackages: Set<String> = emptySet()
@@ -60,10 +62,24 @@ class GuardAccessibilityService : AccessibilityService() {
                     UnlockSessionManager.onScreenOff()
                     overlayManager.dismiss()
                 }
-                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                Intent.ACTION_SCREEN_ON -> {
+                    isScreenInteractive = true
+                    if (isSystemKeyguardLocked()) {
+                        // Device is still on the Android lock screen (pattern/biometric/password)
+                        overlayManager.dismiss()
+                    } else {
+                        mainHandler.removeCallbacks(periodicScheduleRunnable)
+                        mainHandler.postDelayed(periodicScheduleRunnable, 300L)
+                    }
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    // User just unlocked the Android lock screen -> re-evaluate foreground app now
                     isScreenInteractive = true
                     mainHandler.removeCallbacks(periodicScheduleRunnable)
-                    mainHandler.postDelayed(periodicScheduleRunnable, 500L)
+                    mainHandler.postDelayed({
+                        recheckCurrentForegroundApp()
+                        mainHandler.postDelayed(periodicScheduleRunnable, PERIODIC_SCHEDULE_CHECK_MS)
+                    }, 150L)
                 }
             }
         }
@@ -78,6 +94,7 @@ class GuardAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         prefs = GuardPrefs(this)
+        keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         overlayManager = LockOverlayManager(
             context = this,
             prefs = prefs,
@@ -148,8 +165,15 @@ class GuardAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun isSystemKeyguardLocked(): Boolean {
+        return keyguardManager.isKeyguardLocked || keyguardManager.isDeviceLocked
+    }
+
     private fun recheckCurrentForegroundApp() {
-        if (!isScreenInteractive) return
+        if (!isScreenInteractive || isSystemKeyguardLocked()) {
+            if (overlayManager.isShowing) overlayManager.dismiss()
+            return
+        }
         val activePkg = rootInActiveWindow?.packageName?.toString() ?: currentForegroundPackage ?: return
         if (isTransientSystemPackage(activePkg) || activePkg in launcherPackages || activePkg == packageName) {
             return
@@ -158,6 +182,14 @@ class GuardAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // Never intercept or show overlay while Android Keyguard (biometric/pattern/password) is locked
+        if (isSystemKeyguardLocked()) {
+            if (overlayManager.isShowing) {
+                overlayManager.dismiss()
+            }
+            return
+        }
+
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
 
@@ -278,6 +310,10 @@ class GuardAccessibilityService : AccessibilityService() {
     private fun isTransientSystemPackage(pkg: String): Boolean {
         return pkg == "com.android.systemui" ||
             pkg == "android" ||
+            pkg == "com.android.keyguard" ||
+            pkg == "com.samsung.android.app.aodservice" ||
+            pkg.startsWith("com.samsung.android.biometrics") ||
+            pkg.startsWith("com.google.android.biometric") ||
             pkg in imePackages
     }
 
