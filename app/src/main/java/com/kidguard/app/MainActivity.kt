@@ -5,14 +5,16 @@ import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.InputFilter
 import android.text.InputType
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -30,9 +32,12 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: GuardPrefs
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var isParentAuthenticated = false
     private var navigatingInternally = false
+    private var activePinDialog: AlertDialog? = null
+    private var dialogCooldownRunnable: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,6 +45,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         prefs = GuardPrefs(this)
+        binding.root.visibility = View.INVISIBLE
         setupUi()
     }
 
@@ -53,11 +59,16 @@ class MainActivity : AppCompatActivity() {
         refreshLogs()
 
         if (!isParentAuthenticated) {
-            if (!prefs.hasPin()) {
-                showSetupPinDialog(isChange = false)
-            } else {
-                showVerifyPinDialog()
+            binding.root.visibility = View.INVISIBLE
+            if (activePinDialog?.isShowing != true) {
+                if (!prefs.hasPin()) {
+                    showSetupPinDialog(isChange = false)
+                } else {
+                    showVerifyPinDialog()
+                }
             }
+        } else {
+            binding.root.visibility = View.VISIBLE
         }
     }
 
@@ -65,7 +76,23 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
         if (!navigatingInternally) {
             isParentAuthenticated = false
+            binding.root.visibility = View.INVISIBLE
+            stopDialogCooldownTicker()
+            activePinDialog?.dismiss()
+            activePinDialog = null
         }
+    }
+
+    override fun onDestroy() {
+        stopDialogCooldownTicker()
+        activePinDialog?.dismiss()
+        activePinDialog = null
+        super.onDestroy()
+    }
+
+    private fun stopDialogCooldownTicker() {
+        dialogCooldownRunnable?.let { mainHandler.removeCallbacks(it) }
+        dialogCooldownRunnable = null
     }
 
     private fun setupUi() {
@@ -183,15 +210,6 @@ class MainActivity : AppCompatActivity() {
         binding.btnEnableAccessibility.setOnClickListener {
             UnlockSessionManager.grantTemporaryUnlock(GuardPrefs.SETTINGS_PACKAGE, 2)
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-
-        binding.btnEnableOverlay.setOnClickListener {
-            UnlockSessionManager.grantTemporaryUnlock(GuardPrefs.SETTINGS_PACKAGE, 2)
-            val intent = Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:$packageName")
-            )
-            startActivity(intent)
         }
 
         binding.btnEnableUsageStats.setOnClickListener {
@@ -356,7 +374,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshStatus() {
         val serviceActive = GuardAccessibilityService.isRunning
-        val overlayGranted = Settings.canDrawOverlays(this)
         val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         val deviceAdminActive = dpm.isAdminActive(GuardDeviceAdminReceiver.componentName(this))
         val activeUnlocks = UnlockSessionManager.activeUnlockCount()
@@ -367,14 +384,6 @@ class MainActivity : AppCompatActivity() {
         } else {
             binding.tvAccessibilityStatus.text = "Dịch vụ Trợ năng: Chưa bật (bắt buộc)"
             binding.tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.danger))
-        }
-
-        if (overlayGranted) {
-            binding.tvOverlayStatus.text = "Quyền lớp phủ (Overlay): Đã cấp ✓"
-            binding.tvOverlayStatus.setTextColor(ContextCompat.getColor(this, R.color.success))
-        } else {
-            binding.tvOverlayStatus.text = "Quyền lớp phủ (Overlay): Khuyến nghị cấp"
-            binding.tvOverlayStatus.setTextColor(ContextCompat.getColor(this, R.color.warning))
         }
 
         if (deviceAdminActive) {
@@ -442,12 +451,14 @@ class MainActivity : AppCompatActivity() {
                     else -> {
                         prefs.setPin(p1)
                         isParentAuthenticated = true
+                        binding.root.visibility = View.VISIBLE
                         Toast.makeText(this, "Đã lưu mã PIN thành công!", Toast.LENGTH_SHORT).show()
                         dialog.dismiss()
                     }
                 }
             }
         }
+        if (!isChange) activePinDialog = dialog
         dialog.show()
     }
 
@@ -457,7 +468,13 @@ class MainActivity : AppCompatActivity() {
             setPadding(56, 24, 56, 8)
         }
         val etPin = createPinInput("Nhập mã PIN 4 chữ số")
+        val tvStatus = TextView(this).apply {
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.danger))
+            textSize = 13f
+            setPadding(4, 12, 4, 0)
+        }
         container.addView(etPin)
+        container.addView(tvStatus)
 
         val dialog = AlertDialog.Builder(this)
             .setTitle("Xác nhận phụ huynh")
@@ -468,18 +485,71 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Thoát") { _, _ -> finish() }
             .create()
 
+        dialog.setOnDismissListener {
+            stopDialogCooldownTicker()
+            if (activePinDialog === dialog) {
+                activePinDialog = null
+            }
+        }
+
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val positiveBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+
+            fun startDialogCooldown() {
+                stopDialogCooldownTicker()
+                val runnable = object : Runnable {
+                    override fun run() {
+                        val remSec = prefs.getPinCooldownRemainingSeconds()
+                        if (remSec > 0) {
+                            etPin.isEnabled = false
+                            positiveBtn.isEnabled = false
+                            tvStatus.text = "Nhập sai quá nhiều! Thử lại sau ${remSec}s"
+                            mainHandler.postDelayed(this, 1000L)
+                        } else {
+                            etPin.isEnabled = true
+                            positiveBtn.isEnabled = true
+                            tvStatus.text = ""
+                        }
+                    }
+                }
+                dialogCooldownRunnable = runnable
+                mainHandler.post(runnable)
+            }
+
+            if (prefs.getPinCooldownRemainingSeconds() > 0) {
+                startDialogCooldown()
+            }
+
+            positiveBtn.setOnClickListener {
+                if (prefs.getPinCooldownRemainingSeconds() > 0) {
+                    startDialogCooldown()
+                    return@setOnClickListener
+                }
                 val pin = etPin.text.toString().trim()
+                if (pin.length != LockOverlayManager.PIN_LENGTH) {
+                    tvStatus.text = "Mã PIN gồm ${LockOverlayManager.PIN_LENGTH} chữ số"
+                    return@setOnClickListener
+                }
                 if (prefs.verifyPin(pin)) {
+                    prefs.resetPinFailures()
                     isParentAuthenticated = true
+                    binding.root.visibility = View.VISIBLE
+                    refreshLogs()
                     dialog.dismiss()
                 } else {
-                    etPin.error = "Sai mã PIN!"
                     etPin.text.clear()
+                    val remaining = prefs.recordPinFailure("Màn hình cài đặt KidGuard")
+                    refreshLogs()
+                    if (remaining <= 0) {
+                        startDialogCooldown()
+                    } else {
+                        tvStatus.text = "Sai mã PIN! Còn $remaining lần thử"
+                    }
                 }
             }
         }
+
+        activePinDialog = dialog
         dialog.show()
     }
 

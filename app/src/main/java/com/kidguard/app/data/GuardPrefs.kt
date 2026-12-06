@@ -25,6 +25,8 @@ class GuardPrefs(context: Context) {
         prefs.edit()
             .putString(KEY_PIN_SALT, Base64.encodeToString(salt, Base64.NO_WRAP))
             .putString(KEY_PIN_HASH, hash)
+            .putInt(KEY_FAILED_PIN_ATTEMPTS, 0)
+            .putLong(KEY_PIN_COOLDOWN_UNTIL, 0L)
             .apply()
     }
 
@@ -34,6 +36,46 @@ class GuardPrefs(context: Context) {
         val salt = Base64.decode(saltB64, Base64.NO_WRAP)
         val actualHash = sha256(pin, salt)
         return MessageDigest.isEqual(actualHash.toByteArray(), expectedHash.toByteArray())
+    }
+
+    /**
+     * Records a PIN attempt across both LockOverlayManager and MainActivity.
+     * Returns remaining attempts before cooldown (0 means 60s cooldown was just triggered).
+     */
+    fun recordPinFailure(sourceLabel: String): Int {
+        val attempts = prefs.getInt(KEY_FAILED_PIN_ATTEMPTS, 0) + 1
+        return if (attempts >= MAX_FAILED_PIN_ATTEMPTS) {
+            val cooldownUntil = SystemClock.elapsedRealtime() + PIN_COOLDOWN_MS
+            prefs.edit()
+                .putInt(KEY_FAILED_PIN_ATTEMPTS, 0)
+                .putLong(KEY_PIN_COOLDOWN_UNTIL, cooldownUntil)
+                .apply()
+            appendBlockLog("Cảnh báo: Nhập sai PIN $MAX_FAILED_PIN_ATTEMPTS lần tại $sourceLabel")
+            0
+        } else {
+            prefs.edit().putInt(KEY_FAILED_PIN_ATTEMPTS, attempts).apply()
+            MAX_FAILED_PIN_ATTEMPTS - attempts
+        }
+    }
+
+    fun resetPinFailures() {
+        prefs.edit()
+            .putInt(KEY_FAILED_PIN_ATTEMPTS, 0)
+            .putLong(KEY_PIN_COOLDOWN_UNTIL, 0L)
+            .apply()
+    }
+
+    fun getPinCooldownRemainingSeconds(): Int {
+        val until = prefs.getLong(KEY_PIN_COOLDOWN_UNTIL, 0L)
+        if (until <= 0L) return 0
+        val now = SystemClock.elapsedRealtime()
+        // Guard against device reboot where elapsedRealtime resets below old value
+        if (until - now > PIN_COOLDOWN_MS + 5_000L) {
+            prefs.edit().putLong(KEY_PIN_COOLDOWN_UNTIL, 0L).apply()
+            return 0
+        }
+        val rem = until - now
+        return if (rem > 0L) ((rem + 999L) / 1000L).toInt() else 0
     }
 
     // --- Core Toggles ---
@@ -53,7 +95,7 @@ class GuardPrefs(context: Context) {
         get() = prefs.getInt(KEY_UNLOCK_DURATION_MIN, 15)
         set(value) = prefs.edit().putInt(KEY_UNLOCK_DURATION_MIN, value).apply()
 
-    // --- Anti-Peek & Anti-Brute-Force ---
+    // --- Anti-Peek ---
     var randomizeKeypad: Boolean
         get() = prefs.getBoolean(KEY_RANDOMIZE_KEYPAD, true)
         set(value) = prefs.edit().putBoolean(KEY_RANDOMIZE_KEYPAD, value).apply()
@@ -97,29 +139,56 @@ class GuardPrefs(context: Context) {
         return getBlockedPackages().contains(packageName)
     }
 
-    // --- Study Mode (1-tap focus session) ---
+    // --- Study Mode (monotonic clock immune to manual time changes + wall fallback across reboot) ---
     fun startStudyMode(durationMinutes: Int) {
-        val endWallTime = System.currentTimeMillis() + durationMinutes * 60_000L
-        prefs.edit().putLong(KEY_STUDY_MODE_END_TIME, endWallTime).apply()
+        val durationMs = durationMinutes * 60_000L
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val endElapsed = nowElapsed + durationMs
+        val endWall = System.currentTimeMillis() + durationMs
+        prefs.edit()
+            .putLong(KEY_STUDY_MODE_START_ELAPSED, nowElapsed)
+            .putLong(KEY_STUDY_MODE_END_ELAPSED, endElapsed)
+            .putLong(KEY_STUDY_MODE_END_TIME, endWall)
+            .apply()
         UnlockSessionManager.lockAllNow()
         appendBlockLog("Bật Chế độ Giờ học ($durationMinutes phút)")
     }
 
     fun stopStudyMode() {
-        prefs.edit().remove(KEY_STUDY_MODE_END_TIME).apply()
+        prefs.edit()
+            .remove(KEY_STUDY_MODE_START_ELAPSED)
+            .remove(KEY_STUDY_MODE_END_ELAPSED)
+            .remove(KEY_STUDY_MODE_END_TIME)
+            .apply()
     }
 
-    fun isStudyModeActive(): Boolean {
-        val end = prefs.getLong(KEY_STUDY_MODE_END_TIME, 0L)
-        if (end <= 0L) return false
-        if (System.currentTimeMillis() < end) return true
-        prefs.edit().remove(KEY_STUDY_MODE_END_TIME).apply()
-        return false
+    private fun studyModeRemainingMs(): Long {
+        val endWall = prefs.getLong(KEY_STUDY_MODE_END_TIME, 0L)
+        if (endWall <= 0L) return 0L
+
+        val startElapsed = prefs.getLong(KEY_STUDY_MODE_START_ELAPSED, 0L)
+        val endElapsed = prefs.getLong(KEY_STUDY_MODE_END_ELAPSED, 0L)
+        val nowElapsed = SystemClock.elapsedRealtime()
+
+        // Same boot session -> use monotonic clock (cannot be bypassed by changing system clock)
+        val remMs = if (endElapsed > 0L && nowElapsed >= startElapsed) {
+            endElapsed - nowElapsed
+        } else {
+            // Device rebooted since Study Mode started -> fall back to wall clock
+            endWall - System.currentTimeMillis()
+        }
+
+        if (remMs <= 0L) {
+            stopStudyMode()
+            return 0L
+        }
+        return remMs
     }
+
+    fun isStudyModeActive(): Boolean = studyModeRemainingMs() > 0L
 
     fun studyModeRemainingMinutes(): Int {
-        val end = prefs.getLong(KEY_STUDY_MODE_END_TIME, 0L)
-        val remMs = end - System.currentTimeMillis()
+        val remMs = studyModeRemainingMs()
         if (remMs <= 0L) return 0
         return ((remMs + 59_999L) / 60_000L).toInt()
     }
@@ -154,7 +223,6 @@ class GuardPrefs(context: Context) {
         return if (startMinutes <= endMinutes) {
             nowMinutes in startMinutes until endMinutes
         } else {
-            // Overnight schedule (e.g., 21:00 -> 07:00)
             nowMinutes >= startMinutes || nowMinutes < endMinutes
         }
     }
@@ -166,16 +234,6 @@ class GuardPrefs(context: Context) {
             bedtimeEndHour,
             bedtimeEndMinute
         )
-    }
-
-    // --- PIN Failed Attempt Cooldown ---
-    var pinCooldownUntilElapsed: Long
-        get() = prefs.getLong(KEY_PIN_COOLDOWN_UNTIL, 0L)
-        set(value) = prefs.edit().putLong(KEY_PIN_COOLDOWN_UNTIL, value).apply()
-
-    fun getPinCooldownRemainingSeconds(): Int {
-        val rem = pinCooldownUntilElapsed - SystemClock.elapsedRealtime()
-        return if (rem > 0L) ((rem + 999L) / 1000L).toInt() else 0
     }
 
     // --- Logs ---
@@ -209,12 +267,16 @@ class GuardPrefs(context: Context) {
         private const val PREFS_NAME = "kid_guard_prefs"
         private const val KEY_PIN_HASH = "pin_hash"
         private const val KEY_PIN_SALT = "pin_salt"
+        private const val KEY_FAILED_PIN_ATTEMPTS = "failed_pin_attempts"
+        private const val KEY_PIN_COOLDOWN_UNTIL = "pin_cooldown_until"
         private const val KEY_PROTECTION_ENABLED = "protection_enabled"
         private const val KEY_BROWSER_MODE = "browser_mode"
         private const val KEY_PROTECT_SETTINGS = "protect_settings"
         private const val KEY_UNLOCK_DURATION_MIN = "unlock_duration_min"
         private const val KEY_BLOCKED_PACKAGES = "blocked_packages"
         private const val KEY_STUDY_ALLOWED_PACKAGES = "study_allowed_packages"
+        private const val KEY_STUDY_MODE_START_ELAPSED = "study_mode_start_elapsed"
+        private const val KEY_STUDY_MODE_END_ELAPSED = "study_mode_end_elapsed"
         private const val KEY_STUDY_MODE_END_TIME = "study_mode_end_time"
         private const val KEY_RANDOMIZE_KEYPAD = "randomize_keypad"
         private const val KEY_BLOCK_YOUTUBE_SHORTS = "block_youtube_shorts"
@@ -224,9 +286,11 @@ class GuardPrefs(context: Context) {
         private const val KEY_BEDTIME_START_MIN = "bedtime_start_min"
         private const val KEY_BEDTIME_END_HOUR = "bedtime_end_hour"
         private const val KEY_BEDTIME_END_MIN = "bedtime_end_min"
-        private const val KEY_PIN_COOLDOWN_UNTIL = "pin_cooldown_until"
         private const val KEY_BLOCK_LOGS = "block_logs"
+
         private const val MAX_LOG_ENTRIES = 30
+        const val MAX_FAILED_PIN_ATTEMPTS = 3
+        const val PIN_COOLDOWN_MS = 60_000L
 
         const val BROWSER_MODE_BLOCK_ALL = 0
         const val BROWSER_MODE_YOUTUBE_ONLY = 1

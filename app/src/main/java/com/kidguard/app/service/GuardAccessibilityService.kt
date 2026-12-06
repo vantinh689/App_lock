@@ -6,8 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -25,18 +27,51 @@ class GuardAccessibilityService : AccessibilityService() {
 
     private var launcherPackages: Set<String> = emptySet()
     private var imePackages: Set<String> = emptySet()
+    private var browserPackages: Set<String> = GuardPrefs.KNOWN_BROWSER_PACKAGES
+
+    private var currentForegroundPackage: String? = null
+    private var isScreenInteractive: Boolean = true
 
     private var lastContentCheckElapsed = 0L
     private var lastShortsBackElapsed = 0L
     private var lastLoggedKey: String? = null
     private var lastLoggedTime = 0L
 
-    private val screenOffReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
-                UnlockSessionManager.lockAllNow()
-                overlayManager.dismiss()
+    private val expiryCheckRunnable = Runnable {
+        recheckCurrentForegroundApp()
+        scheduleNextExpiryCheck()
+    }
+
+    private val periodicScheduleRunnable = object : Runnable {
+        override fun run() {
+            if (isScreenInteractive) {
+                recheckCurrentForegroundApp()
+                mainHandler.postDelayed(this, PERIODIC_SCHEDULE_CHECK_MS)
             }
+        }
+    }
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    isScreenInteractive = false
+                    mainHandler.removeCallbacks(periodicScheduleRunnable)
+                    UnlockSessionManager.onScreenOff()
+                    overlayManager.dismiss()
+                }
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    isScreenInteractive = true
+                    mainHandler.removeCallbacks(periodicScheduleRunnable)
+                    mainHandler.postDelayed(periodicScheduleRunnable, 500L)
+                }
+            }
+        }
+    }
+
+    private val packageChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            refreshDynamicPackages()
         }
     }
 
@@ -51,12 +86,41 @@ class GuardAccessibilityService : AccessibilityService() {
                 performGlobalAction(GLOBAL_ACTION_HOME)
             }
         )
-        refreshExemptPackages()
-        registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        isScreenInteractive = pm?.isInteractive ?: true
+
+        refreshDynamicPackages()
+
+        val screenFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        registerReceiver(screenReceiver, screenFilter)
+
+        val pkgFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addDataScheme("package")
+        }
+        registerReceiver(packageChangeReceiver, pkgFilter)
+
+        UnlockSessionManager.onSessionChanged = {
+            mainHandler.post {
+                scheduleNextExpiryCheck()
+                recheckCurrentForegroundApp()
+            }
+        }
+
+        scheduleNextExpiryCheck()
+        if (isScreenInteractive) {
+            mainHandler.postDelayed(periodicScheduleRunnable, PERIODIC_SCHEDULE_CHECK_MS)
+        }
         isRunning = true
     }
 
-    private fun refreshExemptPackages() {
+    private fun refreshDynamicPackages() {
         val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         launcherPackages = packageManager.queryIntentActivities(homeIntent, PackageManager.MATCH_ALL)
             .mapNotNull { it.activityInfo?.packageName }
@@ -64,24 +128,67 @@ class GuardAccessibilityService : AccessibilityService() {
 
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imePackages = imm?.enabledInputMethodList?.map { it.packageName }?.toSet() ?: emptySet()
+
+        val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("http://example.com"))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        val detectedBrowsers = packageManager
+            .queryIntentActivities(webIntent, PackageManager.MATCH_ALL)
+            .mapNotNull { it.activityInfo?.packageName }
+            .filter { it != GuardPrefs.YOUTUBE_PACKAGE }
+            .toSet()
+
+        browserPackages = GuardPrefs.KNOWN_BROWSER_PACKAGES + detectedBrowsers
+    }
+
+    private fun scheduleNextExpiryCheck() {
+        mainHandler.removeCallbacks(expiryCheckRunnable)
+        val nextDelay = UnlockSessionManager.nextTimedExpiryDelayMs()
+        if (nextDelay != null) {
+            mainHandler.postDelayed(expiryCheckRunnable, nextDelay + 150L)
+        }
+    }
+
+    private fun recheckCurrentForegroundApp() {
+        if (!isScreenInteractive) return
+        val activePkg = rootInActiveWindow?.packageName?.toString() ?: currentForegroundPackage ?: return
+        if (isTransientSystemPackage(activePkg) || activePkg in launcherPackages || activePkg == packageName) {
+            return
+        }
+        evaluatePackage(activePkg, event = null, forceCheck = true)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
 
-        // Always exempt KidGuard itself, SystemUI, launchers, and keyboards
-        if (isExemptSystemPackage(pkg)) return
+        // Never dismiss overlay on SystemUI (notification shade) or keyboards
+        if (isTransientSystemPackage(pkg)) return
 
-        if (!prefs.isProtectionEnabled || !prefs.hasPin()) {
-            overlayManager.dismiss()
+        // Dismiss overlay cleanly when user navigates to Home launcher or KidGuard itself
+        if (pkg in launcherPackages || pkg == packageName) {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                currentForegroundPackage = pkg
+                if (overlayManager.isShowing) {
+                    overlayManager.dismiss()
+                }
+            }
             return
         }
 
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            currentForegroundPackage = pkg
             if (overlayManager.isShowing && overlayManager.currentBlockedPackage != pkg) {
                 overlayManager.dismiss()
             }
+        }
+
+        evaluatePackage(pkg, event = event, forceCheck = false)
+    }
+
+    private fun evaluatePackage(pkg: String, event: AccessibilityEvent?, forceCheck: Boolean) {
+        if (!prefs.isProtectionEnabled || !prefs.hasPin()) {
+            overlayManager.dismiss()
+            return
         }
 
         // 1. Always protect KidGuard against uninstall / tampering first
@@ -93,7 +200,7 @@ class GuardAccessibilityService : AccessibilityService() {
         }
         if (pkg == GuardPrefs.SETTINGS_PACKAGE) {
             if (!UnlockSessionManager.isTemporarilyUnlocked(pkg)) {
-                handleSettingsEvent(pkg, event)
+                handleSettingsEvent(pkg, event, forceCheck)
             }
             return
         }
@@ -109,11 +216,11 @@ class GuardAccessibilityService : AccessibilityService() {
             return
         }
 
+        val isStateChanged = forceCheck || event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+
         // 3. Study Mode: only allow study whitelist apps
         if (prefs.isStudyModeActive()) {
-            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-                !prefs.getStudyAllowedPackages().contains(pkg)
-            ) {
+            if (!prefs.getStudyAllowedPackages().contains(pkg) && shouldEvaluateContentOrState(isStateChanged)) {
                 val appLabel = resolveAppLabel(pkg)
                 val rem = prefs.studyModeRemainingMinutes()
                 triggerLock(
@@ -128,8 +235,8 @@ class GuardAccessibilityService : AccessibilityService() {
 
         // 4. Bedtime Schedule: lock all blocked apps & browsers during sleep hours
         if (prefs.isWithinBedtimeNow()) {
-            val isBrowser = pkg in GuardPrefs.KNOWN_BROWSER_PACKAGES
-            if (prefs.isPackageBlocked(pkg) || isBrowser) {
+            val isBrowser = pkg in browserPackages
+            if ((prefs.isPackageBlocked(pkg) || isBrowser) && shouldEvaluateContentOrState(isStateChanged)) {
                 val appLabel = resolveAppLabel(pkg)
                 triggerLock(
                     packageName = pkg,
@@ -142,11 +249,11 @@ class GuardAccessibilityService : AccessibilityService() {
         }
 
         // 5. Standard App & Browser/Domain Blocking
-        val isKnownBrowser = pkg in GuardPrefs.KNOWN_BROWSER_PACKAGES
+        val isKnownBrowser = pkg in browserPackages
         if (isKnownBrowser) {
-            handleBrowserEvent(pkg, event)
-        } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            if (prefs.isPackageBlocked(pkg)) {
+            handleBrowserEvent(pkg, event, forceCheck)
+        } else if (prefs.isPackageBlocked(pkg)) {
+            if (shouldEvaluateContentOrState(isStateChanged)) {
                 val appLabel = resolveAppLabel(pkg)
                 triggerLock(
                     packageName = pkg,
@@ -160,11 +267,17 @@ class GuardAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun isExemptSystemPackage(pkg: String): Boolean {
-        return pkg == packageName ||
-            pkg == "com.android.systemui" ||
+    private fun shouldEvaluateContentOrState(isStateChanged: Boolean): Boolean {
+        if (isStateChanged) return true
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastContentCheckElapsed < CONTENT_CHECK_THROTTLE_MS) return false
+        lastContentCheckElapsed = now
+        return true
+    }
+
+    private fun isTransientSystemPackage(pkg: String): Boolean {
+        return pkg == "com.android.systemui" ||
             pkg == "android" ||
-            pkg in launcherPackages ||
             pkg in imePackages
     }
 
@@ -177,7 +290,8 @@ class GuardAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return
         val isShortsVisible = YOUTUBE_SHORTS_VIEW_IDS.any { id ->
             !root.findAccessibilityNodeInfosByViewId(id).isNullOrEmpty()
-        }
+        } || isSelectedShortsTab(root, depth = 0)
+
         if (isShortsVisible) {
             lastShortsBackElapsed = now
             performGlobalAction(GLOBAL_ACTION_BACK)
@@ -192,6 +306,21 @@ class GuardAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun isSelectedShortsTab(node: AccessibilityNodeInfo?, depth: Int): Boolean {
+        if (node == null || depth > 7) return false
+        if (node.isSelected) {
+            val desc = node.contentDescription?.toString()?.trim()?.lowercase()
+            val text = node.text?.toString()?.trim()?.lowercase()
+            if (desc == "shorts" || text == "shorts") {
+                return true
+            }
+        }
+        for (i in 0 until node.childCount) {
+            if (isSelectedShortsTab(node.getChild(i), depth + 1)) return true
+        }
+        return false
+    }
+
     private fun handlePackageInstallerEvent(pkg: String) {
         val root = rootInActiveWindow ?: return
         if (windowContainsAnyKeyword(root, KIDGUARD_TAMPER_KEYWORDS)) {
@@ -204,9 +333,10 @@ class GuardAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun handleSettingsEvent(pkg: String, event: AccessibilityEvent) {
+    private fun handleSettingsEvent(pkg: String, event: AccessibilityEvent?, forceCheck: Boolean) {
+        val isStateChanged = forceCheck || event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         if (prefs.protectSettings) {
-            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (shouldEvaluateContentOrState(isStateChanged)) {
                 triggerLock(
                     packageName = pkg,
                     appLabel = "Cài đặt hệ thống",
@@ -217,13 +347,7 @@ class GuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        val now = SystemClock.elapsedRealtime()
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
-            now - lastContentCheckElapsed < CONTENT_CHECK_THROTTLE_MS
-        ) {
-            return
-        }
-        lastContentCheckElapsed = now
+        if (!shouldEvaluateContentOrState(isStateChanged)) return
 
         val root = rootInActiveWindow ?: return
         if (windowContainsAnyKeyword(root, KIDGUARD_TAMPER_KEYWORDS)) {
@@ -236,12 +360,13 @@ class GuardAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun handleBrowserEvent(pkg: String, event: AccessibilityEvent) {
+    private fun handleBrowserEvent(pkg: String, event: AccessibilityEvent?, forceCheck: Boolean) {
         val browserMode = prefs.browserMode
         val isBrowserBlocked = prefs.isPackageBlocked(pkg)
+        val isStateChanged = forceCheck || event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
 
         if (browserMode == GuardPrefs.BROWSER_MODE_BLOCK_ALL) {
-            if (isBrowserBlocked) {
+            if (isBrowserBlocked && shouldEvaluateContentOrState(isStateChanged)) {
                 val appLabel = resolveAppLabel(pkg)
                 triggerLock(
                     packageName = pkg,
@@ -253,14 +378,7 @@ class GuardAccessibilityService : AccessibilityService() {
             return
         }
 
-        // BROWSER_MODE_YOUTUBE_ONLY: check URL bar against blocked domains list
-        val now = SystemClock.elapsedRealtime()
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
-            now - lastContentCheckElapsed < CONTENT_CHECK_THROTTLE_MS
-        ) {
-            return
-        }
-        lastContentCheckElapsed = now
+        if (!shouldEvaluateContentOrState(isStateChanged)) return
 
         val root = rootInActiveWindow ?: return
         val detectedUrl = extractBrowserUrl(root, pkg) ?: return
@@ -365,9 +483,15 @@ class GuardAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         isRunning = false
+        UnlockSessionManager.onSessionChanged = null
+        mainHandler.removeCallbacksAndMessages(null)
         overlayManager.dismiss()
         try {
-            unregisterReceiver(screenOffReceiver)
+            unregisterReceiver(screenReceiver)
+        } catch (_: IllegalArgumentException) {
+        }
+        try {
+            unregisterReceiver(packageChangeReceiver)
         } catch (_: IllegalArgumentException) {
         }
         super.onDestroy()
@@ -380,6 +504,7 @@ class GuardAccessibilityService : AccessibilityService() {
 
         private const val CONTENT_CHECK_THROTTLE_MS = 250L
         private const val SHORTS_BACK_COOLDOWN_MS = 1200L
+        private const val PERIODIC_SCHEDULE_CHECK_MS = 15_000L
 
         private val PACKAGE_INSTALLER_PACKAGES = setOf(
             "com.google.android.packageinstaller",

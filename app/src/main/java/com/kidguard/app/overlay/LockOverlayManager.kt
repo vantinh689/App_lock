@@ -3,9 +3,11 @@ package com.kidguard.app.overlay
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -22,12 +24,13 @@ class LockOverlayManager(
     private val onGoHome: () -> Unit
 ) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var overlayView: View? = null
+    private var activeAudioFocusRequest: AudioFocusRequest? = null
     private val enteredPin = StringBuilder()
     private var selectedDurationMinutes: Int = 15
-    private var failedAttempts: Int = 0
     private var cooldownRunnable: Runnable? = null
 
     @Volatile
@@ -43,6 +46,7 @@ class LockOverlayManager(
             if (isShowing && currentBlockedPackage == packageName) {
                 overlayView?.findViewById<TextView>(R.id.tvLockedTitle)?.text = appLabel
                 overlayView?.findViewById<TextView>(R.id.tvLockedReason)?.text = reason
+                requestMediaPause()
                 return@post
             }
             dismissInternal()
@@ -73,11 +77,39 @@ class LockOverlayManager(
                 windowManager.addView(view, params)
                 overlayView = view
                 isShowing = true
+                requestMediaPause()
             } catch (_: Exception) {
                 isShowing = false
                 currentBlockedPackage = null
             }
         }
+    }
+
+    private fun requestMediaPause() {
+        try {
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .build()
+                )
+                .setOnAudioFocusChangeListener { }
+                .build()
+            audioManager.requestAudioFocus(req)
+            activeAudioFocusRequest = req
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseMediaPause() {
+        activeAudioFocusRequest?.let { req ->
+            try {
+                audioManager.abandonAudioFocusRequest(req)
+            } catch (_: Exception) {
+            }
+        }
+        activeAudioFocusRequest = null
     }
 
     fun dismiss() {
@@ -86,6 +118,7 @@ class LockOverlayManager(
 
     private fun dismissInternal() {
         stopCooldownTicker()
+        releaseMediaPause()
         overlayView?.let { view ->
             try {
                 windowManager.removeView(view)
@@ -174,7 +207,6 @@ class LockOverlayManager(
                     } else {
                         setKeypadEnabled(true)
                         tvError.text = ""
-                        failedAttempts = 0
                     }
                 }
             }
@@ -182,7 +214,6 @@ class LockOverlayManager(
             mainHandler.post(runnable)
         }
 
-        // Assign digits (shuffled when randomizeKeypad is enabled)
         val digits = if (prefs.randomizeKeypad) {
             listOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9").shuffled()
         } else {
@@ -202,21 +233,17 @@ class LockOverlayManager(
             if (enteredPin.length == PIN_LENGTH) {
                 val candidate = enteredPin.toString()
                 if (prefs.verifyPin(candidate)) {
-                    failedAttempts = 0
-                    prefs.pinCooldownUntilElapsed = 0L
+                    prefs.resetPinFailures()
                     UnlockSessionManager.grantTemporaryUnlock(packageName, selectedDurationMinutes)
                     dismissInternal()
                 } else {
-                    failedAttempts++
-                    if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
-                        prefs.pinCooldownUntilElapsed = SystemClock.elapsedRealtime() + COOLDOWN_MS
-                        prefs.appendBlockLog("Cảnh báo: Nhập sai PIN $MAX_FAILED_ATTEMPTS lần tại $appLabel")
+                    val remaining = prefs.recordPinFailure(appLabel)
+                    if (remaining <= 0) {
                         enteredPin.clear()
                         updateDots()
                         startCooldownTicker()
                     } else {
-                        val left = MAX_FAILED_ATTEMPTS - failedAttempts
-                        tvError.text = "Sai mã PIN! Còn $left lần thử"
+                        tvError.text = "Sai mã PIN! Còn $remaining lần thử"
                         mainHandler.postDelayed({
                             enteredPin.clear()
                             updateDots()
@@ -261,7 +288,5 @@ class LockOverlayManager(
 
     companion object {
         const val PIN_LENGTH = 4
-        private const val MAX_FAILED_ATTEMPTS = 3
-        private const val COOLDOWN_MS = 60_000L
     }
 }
