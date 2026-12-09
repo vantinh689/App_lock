@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VaultGuard App Lock</string>
+    <string name="accessibility_service_label">VaultGuard Zero-Delay Lock Engine</string>
+    <string name="accessibility_service_description">Used exclusively to detect when a protected app opens in the foreground and to guard VaultGuard\'s own System Settings screen against unauthorized Force Stop or uninstallation. VaultGuard operates 100% offline, never reads personal content from your apps, and collects zero data.</string>
+    <string name="device_admin_label">VaultGuard Anti-Uninstall Protection</string>
+    <string name="device_admin_description">Prevents unauthorized users from uninstalling or force-stopping VaultGuard while app protection is enabled. To uninstall VaultGuard later, use \'Disable Protection &amp; Uninstall\' inside VaultGuard Settings.</string>
+</resources>

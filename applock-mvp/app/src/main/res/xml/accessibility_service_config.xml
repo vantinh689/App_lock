@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Google Play Policy, Multi-Window & Anti-Tamper Configuration:
+  - typeWindowStateChanged: Primary zero-delay foreground app launch & Recents detector.
+  - typeWindowContentChanged: Evaluated for Multi-Window/Split-Screen visibility checks
+    and Anti-Tamper inspection of System Settings / Package Installer.
+  - flagRetrieveInteractiveWindows: Inspects all visible TYPE_APPLICATION windows so locked apps
+    cannot be viewed in Split-Screen or Freeform Pop-up mode alongside an unlocked app.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/accessibility_service_description"
+    android:notificationTimeout="80" />

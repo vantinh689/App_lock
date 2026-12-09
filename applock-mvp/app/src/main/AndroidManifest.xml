@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      100% OFFLINE ARCHITECTURE:
+      android.permission.INTERNET is intentionally omitted so the OS enforces zero network egress.
+    -->
+
+    <!-- Zero-delay WindowManager Compose Lock Overlay & Fake Crash Cover -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <!-- Hybrid foreground app detection fallback alongside AccessibilityService -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+
+    <!-- Enumerate installed apps so users can choose which apps to protect -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+
+    <!-- Optional Intruder Selfie after N consecutive failed unlock attempts -->
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- Hardware-backed BiometricPrompt (Fingerprint / Face) -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <!-- Android 15 (API 35+) WindowManager.addScreenRecordingCallback detection -->
+    <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" />
+
+    <!-- Restore protection state and re-lock policies on device boot / app update -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- OEM Battery Guard deep-link flow to prevent OS background service termination -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <!-- Clean PIN-authorized self-uninstall flow after deactivating Device Admin -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
+    <!-- Tactile feedback for PIN/Pattern interactions -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- Optional camera hardware so devices without front cameras remain supported -->
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera.front"
+        android:required="false" />
+
+    <application
+        android:name=".AppLockApplication"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:manageSpaceActivity=".ui.lockoverlay.ManageSpaceProtectionActivity"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.AppLock"
+        tools:targetApi="35">
+
+        <!-- Main Vault Dashboard, PIN Setup & Intruder Gallery (excluded from Recents & Split-Screen) -->
+        <activity
+            android:name=".MainActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="false"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Translucent FragmentActivity host for AndroidX BiometricPrompt over WindowManager overlay -->
+        <activity
+            android:name=".ui.lockoverlay.BiometricAuthActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
+            android:resizeableActivity="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.AppLock.TransparentAuth" />
+
+        <!-- Layer 3 Anti-Tamper: Neutralizes Android Settings 'Clear Data' button -->
+        <activity
+            android:name=".ui.lockoverlay.ManageSpaceProtectionActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:resizeableActivity="false" />
+
+        <!-- Primary event-driven foreground, Multi-Window & Anti-Tamper detector -->
+        <service
+            android:name=".core.system.accessibility.AppLockAccessibilityService"
+            android:exported="false"
+            android:label="@string/accessibility_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- Layer 1 Anti-Tamper: Device Administrator with empty <uses-policies /> -->
+        <receiver
+            android:name=".core.system.admin.AppLockDeviceAdminReceiver"
+            android:description="@string/device_admin_description"
+            android:exported="true"
+            android:label="@string/device_admin_label"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin_policies" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+                <action android:name="android.app.action.DEVICE_ADMIN_DISABLE_REQUESTED" />
+                <action android:name="android.app.action.DEVICE_ADMIN_DISABLED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Boot & package update receiver for re-lock state enforcement -->
+        <receiver
+            android:name=".core.system.receiver.BootCompletedReceiver"
+            android:directBootAware="true"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+    </application>
+
+</manifest>
