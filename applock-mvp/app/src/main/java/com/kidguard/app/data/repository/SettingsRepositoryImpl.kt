@@ -1,0 +1,49 @@
+package com.kidguard.app.data.repository
+
+import com.kidguard.app.data.local.datastore.AppLockPreferencesDataStore
+import com.kidguard.app.domain.model.AuthMethod
+import com.kidguard.app.domain.model.RelockPolicy
+import com.kidguard.app.domain.model.SecurityConfig
+import com.kidguard.app.domain.repository.SettingsRepository
+import kotlinx.coroutines.flow.Flow
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class SettingsRepositoryImpl @Inject constructor(
+    private val preferencesDataStore: AppLockPreferencesDataStore
+) : SettingsRepository {
+
+    override val securityConfigFlow: Flow<SecurityConfig> =
+        preferencesDataStore.securityConfigFlow
+
+    override suspend fun setOnboardingCompleted(completed: Boolean) =
+        preferencesDataStore.setOnboardingCompleted(completed)
+
+    override suspend fun setAccessibilityDisclosureAccepted(accepted: Boolean) =
+        preferencesDataStore.setAccessibilityDisclosureAccepted(accepted)
+
+    override suspend fun setMasterProtectionEnabled(enabled: Boolean) =
+        preferencesDataStore.setMasterProtectionEnabled(enabled)
+
+    override suspend fun setAuthMethod(method: AuthMethod, pinLength: Int) =
+        preferencesDataStore.setAuthMethod(method, pinLength)
+
+    override suspend fun setBiometricEnabled(enabled: Boolean) =
+        preferencesDataStore.setBiometricEnabled(enabled)
+
+    override suspend fun setShufflePinPad(enabled: Boolean) =
+        preferencesDataStore.setShufflePinPad(enabled)
+
+    override suspend fun setRelockPolicy(policy: RelockPolicy, timeoutMinutes: Int) =
+        preferencesDataStore.setRelockPolicy(policy, timeoutMinutes)
+
+    override suspend fun setStrictRecentsProtectionEnabled(enabled: Boolean) =
+        preferencesDataStore.setStrictRecentsProtectionEnabled(enabled)
+
+    override suspend fun setIntruderSelfieConfig(enabled: Boolean, maxAttempts: Int) =
+        preferencesDataStore.setIntruderSelfieConfig(enabled, maxAttempts)
+
+    override suspend fun setAntiUninstallEnabled(enabled: Boolean) =
+        preferencesDataStore.setAntiUninstallEnabled(enabled)
+}

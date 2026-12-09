@@ -1,0 +1,17 @@
+package com.kidguard.app.domain.model
+
+data class SecurityConfig(
+    val isOnboardingCompleted: Boolean = false,
+    val hasAcceptedAccessibilityDisclosure: Boolean = false,
+    val isMasterProtectionEnabled: Boolean = true,
+    val authMethod: AuthMethod = AuthMethod.NONE,
+    val pinLength: Int = 4,
+    val biometricEnabled: Boolean = false,
+    val shufflePinPad: Boolean = false,
+    val relockPolicy: RelockPolicy = RelockPolicy.IMMEDIATELY,
+    val relockTimeoutMinutes: Int = 1,
+    val strictRecentsProtectionEnabled: Boolean = true,
+    val intruderSelfieEnabled: Boolean = false,
+    val intruderMaxAttempts: Int = 3,
+    val antiUninstallEnabled: Boolean = false
+)
