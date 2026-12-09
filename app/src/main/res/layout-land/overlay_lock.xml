@@ -1,0 +1,286 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/overlay_bg"
+    android:clickable="true"
+    android:focusable="true">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/overlaySafeContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingHorizontal="24dp"
+            android:paddingVertical="12dp">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <!-- Left Column: Lock Info, PIN Dots, Duration Chips & Secondary Actions -->
+                <LinearLayout
+                    android:layout_width="310dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:paddingEnd="16dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:orientation="horizontal">
+
+                        <FrameLayout
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
+                            android:background="@drawable/bg_overlay_icon_badge">
+
+                            <ImageView
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:layout_gravity="center"
+                                android:contentDescription="@null"
+                                android:src="@drawable/ic_lock" />
+                        </FrameLayout>
+
+                        <TextView
+                            android:id="@+id/tvLockedTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:ellipsize="end"
+                            android:fontFamily="sans-serif-medium"
+                            android:maxLines="2"
+                            android:text="Ứng dụng đang được khóa"
+                            android:textColor="@color/overlay_text_primary"
+                            android:textSize="18sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvLockedReason"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="2"
+                        android:text="Nhập mã PIN phụ huynh để mở khóa tạm thời"
+                        android:textColor="@color/overlay_text_secondary"
+                        android:textSize="13sp" />
+
+                    <!-- Pixel PIN Indicator Dots -->
+                    <LinearLayout
+                        android:id="@+id/pinDotsContainer"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:gravity="center"
+                        android:orientation="horizontal">
+
+                        <View
+                            android:id="@+id/dot1"
+                            android:layout_width="15dp"
+                            android:layout_height="15dp"
+                            android:layout_marginHorizontal="9dp"
+                            android:background="@drawable/bg_pin_dot_empty" />
+
+                        <View
+                            android:id="@+id/dot2"
+                            android:layout_width="15dp"
+                            android:layout_height="15dp"
+                            android:layout_marginHorizontal="9dp"
+                            android:background="@drawable/bg_pin_dot_empty" />
+
+                        <View
+                            android:id="@+id/dot3"
+                            android:layout_width="15dp"
+                            android:layout_height="15dp"
+                            android:layout_marginHorizontal="9dp"
+                            android:background="@drawable/bg_pin_dot_empty" />
+
+                        <View
+                            android:id="@+id/dot4"
+                            android:layout_width="15dp"
+                            android:layout_height="15dp"
+                            android:layout_marginHorizontal="9dp"
+                            android:background="@drawable/bg_pin_dot_empty" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvPinError"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:minHeight="18dp"
+                        android:textColor="@color/overlay_error"
+                        android:textSize="12sp" />
+
+                    <!-- Tonal Pill Unlock Duration Selector -->
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnDur5"
+                            android:layout_width="wrap_content"
+                            android:layout_height="32dp"
+                            android:layout_marginHorizontal="3dp"
+                            android:background="@drawable/bg_overlay_chip_unselected"
+                            android:fontFamily="sans-serif-medium"
+                            android:gravity="center"
+                            android:minWidth="52dp"
+                            android:paddingHorizontal="10dp"
+                            android:text="5 phút"
+                            android:textColor="@color/overlay_text_primary"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/btnDur15"
+                            android:layout_width="wrap_content"
+                            android:layout_height="32dp"
+                            android:layout_marginHorizontal="3dp"
+                            android:background="@drawable/bg_overlay_chip_selected"
+                            android:fontFamily="sans-serif-medium"
+                            android:gravity="center"
+                            android:minWidth="52dp"
+                            android:paddingHorizontal="10dp"
+                            android:text="15 phút"
+                            android:textColor="@color/overlay_on_accent_container"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/btnDur30"
+                            android:layout_width="wrap_content"
+                            android:layout_height="32dp"
+                            android:layout_marginHorizontal="3dp"
+                            android:background="@drawable/bg_overlay_chip_unselected"
+                            android:fontFamily="sans-serif-medium"
+                            android:gravity="center"
+                            android:minWidth="52dp"
+                            android:paddingHorizontal="10dp"
+                            android:text="30 phút"
+                            android:textColor="@color/overlay_text_primary"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/btnDurScreen"
+                            android:layout_width="wrap_content"
+                            android:layout_height="32dp"
+                            android:layout_marginHorizontal="3dp"
+                            android:background="@drawable/bg_overlay_chip_unselected"
+                            android:fontFamily="sans-serif-medium"
+                            android:gravity="center"
+                            android:minWidth="56dp"
+                            android:paddingHorizontal="10dp"
+                            android:text="Tắt màn"
+                            android:textColor="@color/overlay_text_primary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <!-- Tonal Biometric Pill CTA -->
+                    <LinearLayout
+                        android:id="@+id/btnBiometricUnlock"
+                        android:layout_width="256dp"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_overlay_tonal_cta"
+                        android:clickable="true"
+                        android:contentDescription="Mở khóa ứng dụng bằng vân tay phụ huynh"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="horizontal"
+                        android:visibility="gone">
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_fingerprint" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:fontFamily="sans-serif-medium"
+                            android:text="Mở bằng vân tay"
+                            android:textColor="@color/overlay_on_accent_container"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/btnGoHome"
+                        android:layout_width="256dp"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_overlay_chip_unselected"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:text="Quay lại màn hình chính"
+                        android:textColor="@color/overlay_text_primary"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/btnForgotPin"
+                        android:layout_width="256dp"
+                        android:layout_height="36dp"
+                        android:layout_marginTop="2dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:contentDescription="Khôi phục mã PIN phụ huynh bằng mã dự phòng"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text="Quên mã PIN? Dùng mã khôi phục"
+                        android:textColor="@color/overlay_text_secondary"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <!-- Right Column: Compact Pixel Pill Numeric Keypad -->
+                <GridLayout
+                    android:layout_width="258dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:alignmentMode="alignMargins"
+                    android:columnCount="3"
+                    android:useDefaultMargins="true">
+
+                    <TextView android:id="@+id/key1" android:layout_width="76dp" android:layout_height="48dp" android:background="@drawable/bg_keypad_button" android:fontFamily="sans-serif-medium" android:gravity="center" android:text="1" android:textColor="@color/overlay_text_primary" android:textSize="21sp" />
+                    <TextView android:id="@+id/key2" android:layout_width="76dp" android:layout_height="48dp" android:background="@drawable/bg_keypad_button" android:fontFamily="sans-serif-medium" android:gravity="center" android:text="2" android:textColor="@color/overlay_text_primary" android:textSize="21sp" />
+                    <TextView android:id="@+id/key3" android:layout_width="76dp" android:layout_height="48dp" android:background="@drawable/bg_keypad_button" android:fontFamily="sans-serif-medium" android:gravity="center" android:text="3" android:textColor="@color/overlay_text_primary" android:textSize="21sp" />
+
+                    <TextView android:id="@+id/key4" android:layout_width="76dp" android:layout_height="48dp" android:background="@drawable/bg_keypad_button" android:fontFamily="sans-serif-medium" android:gravity="center" android:text="4" android:textColor="@color/overlay_text_primary" android:textSize="21sp" />
+                    <TextView android:id="@+id/key5" android:layout_width="76dp" android:layout_height="48dp" android:background="@drawable/bg_keypad_button" android:fontFamily="sans-serif-medium" android:gravity="center" android:text="5" android:textColor="@color/overlay_text_primary" android:textSize="21sp" />
+                    <TextView android:id="@+id/key6" android:layout_width="76dp" android:layout_height="48dp" android:background="@drawable/bg_keypad_button" android:fontFamily="sans-serif-medium" android:gravity="center" android:text="6" android:textColor="@color/overlay_text_primary" android:textSize="21sp" />
+
+                    <TextView android:id="@+id/key7" android:layout_width="76dp" android:layout_height="48dp" android:background="@drawable/bg_keypad_button" android:fontFamily="sans-serif-medium" android:gravity="center" android:text="7" android:textColor="@color/overlay_text_primary" android:textSize="21sp" />
+                    <TextView android:id="@+id/key8" android:layout_width="76dp" android:layout_height="48dp" android:background="@drawable/bg_keypad_button" android:fontFamily="sans-serif-medium" android:gravity="center" android:text="8" android:textColor="@color/overlay_text_primary" android:textSize="21sp" />
+                    <TextView android:id="@+id/key9" android:layout_width="76dp" android:layout_height="48dp" android:background="@drawable/bg_keypad_button" android:fontFamily="sans-serif-medium" android:gravity="center" android:text="9" android:textColor="@color/overlay_text_primary" android:textSize="21sp" />
+
+                    <TextView android:id="@+id/keyClear" android:layout_width="76dp" android:layout_height="48dp" android:background="@drawable/bg_keypad_button" android:fontFamily="sans-serif-medium" android:gravity="center" android:text="Xóa" android:textColor="@color/overlay_text_secondary" android:textSize="14sp" />
+                    <TextView android:id="@+id/key0" android:layout_width="76dp" android:layout_height="48dp" android:background="@drawable/bg_keypad_button" android:fontFamily="sans-serif-medium" android:gravity="center" android:text="0" android:textColor="@color/overlay_text_primary" android:textSize="21sp" />
+                    <TextView android:id="@+id/keyBack" android:layout_width="76dp" android:layout_height="48dp" android:background="@drawable/bg_keypad_button" android:contentDescription="Xóa lùi một chữ số" android:fontFamily="sans-serif-medium" android:gravity="center" android:text="⌫" android:textColor="@color/overlay_text_secondary" android:textSize="20sp" />
+                </GridLayout>
+
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+</FrameLayout>

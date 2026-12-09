@@ -1,12 +1,15 @@
 package com.kidguard.app.overlay
 
+import android.animation.ObjectAnimator
 import android.app.KeyguardManager
 import android.content.Context
-import android.graphics.Color
+import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.ContextThemeWrapper
@@ -15,9 +18,13 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import com.kidguard.app.R
 import com.kidguard.app.data.GuardPrefs
 import com.kidguard.app.data.UnlockSessionManager
+import com.kidguard.app.service.GuardAccessibilityService
+import com.kidguard.app.ui.BiometricUnlockActivity
+import com.kidguard.app.ui.WindowInsetsHelper
 
 class LockOverlayManager(
     private val context: Context,
@@ -35,6 +42,11 @@ class LockOverlayManager(
     private var selectedDurationMinutes: Int = 15
     private var cooldownRunnable: Runnable? = null
 
+    private var currentAppLabel: String = ""
+    private var currentReason: String = ""
+    private var currentOrientation: Int = Configuration.ORIENTATION_UNDEFINED
+    private var activeKeypadDigits: List<String>? = null
+
     @Volatile
     var isShowing: Boolean = false
         private set
@@ -45,50 +57,122 @@ class LockOverlayManager(
 
     fun show(packageName: String, appLabel: String, reason: String) {
         mainHandler.post {
-            // Never draw KidGuard's overlay on top of the Android lock screen (biometric/pattern/PIN)
-            if (keyguardManager.isKeyguardLocked || keyguardManager.isDeviceLocked) {
+            // Never draw KidGuard's overlay on top of the Android lock screen or active BiometricUnlockActivity
+            if (keyguardManager.isKeyguardLocked ||
+                keyguardManager.isDeviceLocked ||
+                BiometricUnlockActivity.isAuthenticating
+            ) {
                 dismissInternal()
                 return@post
             }
             if (isShowing && currentBlockedPackage == packageName) {
+                currentAppLabel = appLabel
+                currentReason = reason
                 overlayView?.findViewById<TextView>(R.id.tvLockedTitle)?.text = appLabel
                 overlayView?.findViewById<TextView>(R.id.tvLockedReason)?.text = reason
+                overlayView?.let { updateOptionalAuthButtons(it, packageName, appLabel) }
                 requestMediaPause()
                 return@post
             }
             dismissInternal()
 
             currentBlockedPackage = packageName
+            currentAppLabel = appLabel
+            currentReason = reason
+            currentOrientation = context.resources.configuration.orientation
             selectedDurationMinutes = prefs.unlockDurationMinutes
             enteredPin.clear()
+            activeKeypadDigits = generateDigitsForSession()
 
-            val themedContext = ContextThemeWrapper(context, R.style.Theme_KidGuard)
-            val view = LayoutInflater.from(themedContext).inflate(R.layout.overlay_lock, null)
+            attachOverlayView(configOverride = null, packageName = packageName, appLabel = appLabel, reason = reason)
+        }
+    }
 
-            view.findViewById<TextView>(R.id.tvLockedTitle).text = appLabel
-            view.findViewById<TextView>(R.id.tvLockedReason).text = reason
+    fun onConfigurationChanged(newConfig: Configuration) {
+        mainHandler.post {
+            if (!isShowing) return@post
+            val pkg = currentBlockedPackage ?: return@post
+            if (newConfig.orientation == currentOrientation && overlayView != null) return@post
 
-            bindOverlayControls(view, packageName, appLabel)
+            currentOrientation = newConfig.orientation
+            stopCooldownTicker()
+            val oldView = overlayView
+            overlayView = null
 
-            val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.CENTER
+            attachOverlayView(
+                configOverride = newConfig,
+                packageName = pkg,
+                appLabel = currentAppLabel,
+                reason = currentReason
+            )
+
+            oldView?.let { view ->
+                try {
+                    windowManager.removeView(view)
+                } catch (_: Exception) {
+                }
             }
+        }
+    }
 
-            try {
-                windowManager.addView(view, params)
-                overlayView = view
-                isShowing = true
-                requestMediaPause()
-            } catch (_: Exception) {
-                isShowing = false
-                currentBlockedPackage = null
+    private fun generateDigitsForSession(): List<String> {
+        return if (prefs.randomizeKeypad) {
+            listOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9").shuffled()
+        } else {
+            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+        }
+    }
+
+    private fun attachOverlayView(
+        configOverride: Configuration?,
+        packageName: String,
+        appLabel: String,
+        reason: String
+    ) {
+        val baseContext = if (configOverride != null) {
+            context.createConfigurationContext(configOverride)
+        } else {
+            context
+        }
+        val themedContext = ContextThemeWrapper(baseContext, R.style.Theme_KidGuard)
+        val view = LayoutInflater.from(themedContext).inflate(R.layout.overlay_lock, null)
+
+        view.findViewById<View>(R.id.overlaySafeContainer)?.let { safeContainer ->
+            WindowInsetsHelper.applySafeInsets(
+                safeContainer,
+                applyTop = true,
+                applyBottom = true,
+                applyHorizontal = true
+            )
+        }
+
+        view.findViewById<TextView>(R.id.tvLockedTitle).text = appLabel
+        view.findViewById<TextView>(R.id.tvLockedReason).text = reason
+
+        bindOverlayControls(view, packageName, appLabel)
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
+        }
+
+        try {
+            windowManager.addView(view, params)
+            overlayView = view
+            isShowing = true
+            requestMediaPause()
+        } catch (_: Exception) {
+            isShowing = false
+            currentBlockedPackage = null
         }
     }
 
@@ -135,6 +219,9 @@ class LockOverlayManager(
         overlayView = null
         isShowing = false
         currentBlockedPackage = null
+        currentAppLabel = ""
+        currentReason = ""
+        activeKeypadDigits = null
         enteredPin.clear()
     }
 
@@ -143,7 +230,56 @@ class LockOverlayManager(
         cooldownRunnable = null
     }
 
+    private fun updateOptionalAuthButtons(view: View, packageName: String, appLabel: String) {
+        val btnBiometric = view.findViewById<View>(R.id.btnBiometricUnlock)
+        val btnForgotPin = view.findViewById<View>(R.id.btnForgotPin)
+
+        val showBiometric = prefs.biometricUnlockEnabled && BiometricUnlockActivity.canUseBiometric(context)
+        btnBiometric.visibility = if (showBiometric) View.VISIBLE else View.GONE
+        btnBiometric.setOnClickListener {
+            launchAuthOverlayActivity(
+                packageName = packageName,
+                appLabel = appLabel,
+                authMode = BiometricUnlockActivity.MODE_BIOMETRIC
+            )
+        }
+
+        val showRecovery = prefs.hasRecoveryCode()
+        btnForgotPin.visibility = if (showRecovery) View.VISIBLE else View.GONE
+        btnForgotPin.setOnClickListener {
+            launchAuthOverlayActivity(
+                packageName = packageName,
+                appLabel = appLabel,
+                authMode = BiometricUnlockActivity.MODE_RECOVERY
+            )
+        }
+    }
+
+    private fun launchAuthOverlayActivity(packageName: String, appLabel: String, authMode: Int) {
+        val chosenDuration = selectedDurationMinutes
+        BiometricUnlockActivity.isAuthenticating = true
+        // Must remove TYPE_ACCESSIBILITY_OVERLAY before opening BiometricPrompt to prevent tapjacking block
+        dismissInternal()
+
+        val intent = Intent(context, BiometricUnlockActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_NO_ANIMATION or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(BiometricUnlockActivity.EXTRA_TARGET_PACKAGE, packageName)
+            putExtra(BiometricUnlockActivity.EXTRA_TARGET_LABEL, appLabel)
+            putExtra(BiometricUnlockActivity.EXTRA_DURATION_MINUTES, chosenDuration)
+            putExtra(BiometricUnlockActivity.EXTRA_AUTH_MODE, authMode)
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            BiometricUnlockActivity.isAuthenticating = false
+            GuardAccessibilityService.requestImmediateRecheck()
+        }
+    }
+
     private fun bindOverlayControls(view: View, packageName: String, appLabel: String) {
+        val pinDotsContainer = view.findViewById<View>(R.id.pinDotsContainer)
         val dots = listOf(
             view.findViewById<View>(R.id.dot1),
             view.findViewById<View>(R.id.dot2),
@@ -152,12 +288,31 @@ class LockOverlayManager(
         )
         val tvError = view.findViewById<TextView>(R.id.tvPinError)
 
-        fun updateDots() {
+        fun updateDots(popIndex: Int = -1) {
             dots.forEachIndexed { idx, dot ->
+                val filled = idx < enteredPin.length
                 dot.setBackgroundResource(
-                    if (idx < enteredPin.length) R.drawable.bg_pin_dot_filled
+                    if (filled) R.drawable.bg_pin_dot_filled
                     else R.drawable.bg_pin_dot_empty
                 )
+                if (idx == popIndex && filled) {
+                    dot.animate().scaleX(1.22f).scaleY(1.22f).setDuration(80).withEndAction {
+                        dot.animate().scaleX(1.0f).scaleY(1.0f).setDuration(80).start()
+                    }.start()
+                }
+            }
+        }
+        // Restore any digits already entered before screen rotation
+        updateDots()
+
+        fun shakePinDots() {
+            ObjectAnimator.ofFloat(
+                pinDotsContainer,
+                "translationX",
+                0f, -18f, 18f, -12f, 12f, -6f, 6f, 0f
+            ).apply {
+                duration = 280
+                start()
             }
         }
 
@@ -168,13 +323,17 @@ class LockOverlayManager(
             0 to view.findViewById<TextView>(R.id.btnDurScreen)
         )
 
+        val selectedTextColor = ContextCompat.getColor(context, R.color.overlay_on_accent_container)
+        val unselectedTextColor = ContextCompat.getColor(context, R.color.overlay_text_primary)
+
         fun updateDurationHighlight() {
             durButtons.forEach { (minutes, btn) ->
                 val selected = minutes == selectedDurationMinutes
-                btn.setTextColor(
-                    if (selected) Color.parseColor("#38BDF8") else Color.parseColor("#CBD5E1")
+                btn.setBackgroundResource(
+                    if (selected) R.drawable.bg_overlay_chip_selected
+                    else R.drawable.bg_overlay_chip_unselected
                 )
-                btn.alpha = if (selected) 1.0f else 0.65f
+                btn.setTextColor(if (selected) selectedTextColor else unselectedTextColor)
             }
         }
 
@@ -195,7 +354,7 @@ class LockOverlayManager(
         val keyViews = keyIds.map { view.findViewById<TextView>(it) }
 
         fun setKeypadEnabled(enabled: Boolean) {
-            val alpha = if (enabled) 1.0f else 0.4f
+            val alpha = if (enabled) 1.0f else 0.38f
             keyViews.forEach {
                 it.isEnabled = enabled
                 it.alpha = alpha
@@ -209,7 +368,7 @@ class LockOverlayManager(
                     val remSec = prefs.getPinCooldownRemainingSeconds()
                     if (remSec > 0) {
                         setKeypadEnabled(false)
-                        tvError.text = "Nhập sai quá nhiều! Thử lại sau ${remSec}s"
+                        tvError.text = "Nhập sai quá nhiều! Thử lại sau ${formatCooldownWait(remSec)}"
                         mainHandler.postDelayed(this, 1000L)
                     } else {
                         setKeypadEnabled(true)
@@ -221,11 +380,7 @@ class LockOverlayManager(
             mainHandler.post(runnable)
         }
 
-        val digits = if (prefs.randomizeKeypad) {
-            listOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9").shuffled()
-        } else {
-            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
-        }
+        val digits = activeKeypadDigits ?: generateDigitsForSession().also { activeKeypadDigits = it }
 
         fun onDigitPressed(digit: String) {
             if (prefs.getPinCooldownRemainingSeconds() > 0) {
@@ -235,7 +390,7 @@ class LockOverlayManager(
             if (enteredPin.length >= PIN_LENGTH) return
             tvError.text = ""
             enteredPin.append(digit)
-            updateDots()
+            updateDots(popIndex = enteredPin.length - 1)
 
             if (enteredPin.length == PIN_LENGTH) {
                 val candidate = enteredPin.toString()
@@ -244,17 +399,18 @@ class LockOverlayManager(
                     UnlockSessionManager.grantTemporaryUnlock(packageName, selectedDurationMinutes)
                     dismissInternal()
                 } else {
+                    shakePinDots()
                     val remaining = prefs.recordPinFailure(appLabel)
                     if (remaining <= 0) {
                         enteredPin.clear()
                         updateDots()
                         startCooldownTicker()
                     } else {
-                        tvError.text = "Sai mã PIN! Còn $remaining lần thử"
+                        tvError.text = "Sai mã PIN • Còn $remaining lần thử"
                         mainHandler.postDelayed({
                             enteredPin.clear()
                             updateDots()
-                        }, 350L)
+                        }, 320L)
                     }
                 }
             }
@@ -288,6 +444,8 @@ class LockOverlayManager(
             updateDots()
         }
 
+        updateOptionalAuthButtons(view, packageName, appLabel)
+
         view.findViewById<View>(R.id.btnGoHome).setOnClickListener {
             onGoHome()
         }
@@ -295,5 +453,12 @@ class LockOverlayManager(
 
     companion object {
         const val PIN_LENGTH = 4
+
+        fun formatCooldownWait(seconds: Int): String {
+            if (seconds < 60) return "${seconds}s"
+            val mins = seconds / 60
+            val secs = seconds % 60
+            return if (secs == 0) "${mins}p" else "${mins}p ${secs}s"
+        }
     }
 }
