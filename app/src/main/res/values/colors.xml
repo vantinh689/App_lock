@@ -1,21 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="primary">#1D4ED8</color>
-    <color name="primary_dark">#1E3A8A</color>
-    <color name="primary_container">#DBEAFE</color>
-    <color name="surface">#F8FAFC</color>
+    <!-- Google Material 3 Primary Tonal Palette -->
+    <color name="primary">#0B57D0</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="primary_dark">#0842A0</color>
+    <color name="primary_container">#D3E3FD</color>
+    <color name="on_primary_container">#041E49</color>
+
+    <!-- Google Material 3 Surfaces & Neutrals -->
+    <color name="surface">#F4F7FC</color>
+    <color name="surface_container_low">#EEF2F9</color>
+    <color name="surface_container">#E6ECF6</color>
     <color name="card_bg">#FFFFFF</color>
-    <color name="text_primary">#0F172A</color>
-    <color name="text_secondary">#475569</color>
-    <color name="danger">#DC2626</color>
-    <color name="danger_bg">#FEE2E2</color>
-    <color name="success">#16A34A</color>
-    <color name="success_bg">#DCFCE7</color>
-    <color name="warning">#D97706</color>
-    <color name="warning_bg">#FEF3C7</color>
-    <color name="overlay_bg">#F20F172A</color>
-    <color name="keypad_btn">#1E293B</color>
-    <color name="keypad_btn_stroke">#334155</color>
-    <color name="pin_dot_empty">#475569</color>
-    <color name="pin_dot_filled">#38BDF8</color>
+    <color name="outline_variant">#DCE2EE</color>
+    <color name="text_primary">#1F1F1F</color>
+    <color name="text_secondary">#444746</color>
+
+    <!-- Google Semantic Status Tokens -->
+    <color name="danger">#B3261E</color>
+    <color name="danger_bg">#FCE8E6</color>
+    <color name="success">#146C2E</color>
+    <color name="success_bg">#E6F4EA</color>
+    <color name="warning">#B06000</color>
+    <color name="warning_bg">#FEF7E0</color>
+
+    <!-- Tonal Feature Icon Badges (Family Link / Digital Wellbeing Accents) -->
+    <color name="study_accent">#00639B</color>
+    <color name="study_container">#C2E7FF</color>
+    <color name="bedtime_accent">#5B4397</color>
+    <color name="bedtime_container">#EADDFF</color>
+
+    <!-- Pixel Android 15 Dark Lock Overlay Palette -->
+    <color name="overlay_bg">#F7111318</color>
+    <color name="overlay_surface_high">#1E222A</color>
+    <color name="overlay_accent">#A8C7FA</color>
+    <color name="overlay_accent_container">#004A77</color>
+    <color name="overlay_on_accent_container">#C2E7FF</color>
+    <color name="overlay_text_primary">#E3E3E3</color>
+    <color name="overlay_text_secondary">#9AA0A6</color>
+    <color name="overlay_error">#F2B8B5</color>
+    <color name="keypad_btn">#1E222A</color>
+    <color name="keypad_btn_stroke">#2E3440</color>
+    <color name="pin_dot_empty">#5F6368</color>
+    <color name="pin_dot_filled">#A8C7FA</color>
 </resources>

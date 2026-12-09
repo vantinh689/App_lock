@@ -3,6 +3,7 @@ package com.kidguard.app.ui
 import android.graphics.drawable.Drawable
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.kidguard.app.databinding.ItemAppBinding
 
@@ -11,7 +12,7 @@ data class AppEntry(
     val label: String,
     val icon: Drawable,
     val isSystemApp: Boolean,
-    var isBlocked: Boolean
+    val isBlocked: Boolean
 )
 
 enum class AppFilterMode {
@@ -22,6 +23,7 @@ enum class AppFilterMode {
 }
 
 class AppListAdapter(
+    private val onEmptyChanged: ((Boolean) -> Unit)? = null,
     private val onToggle: (AppEntry, Boolean) -> Unit
 ) : RecyclerView.Adapter<AppListAdapter.AppViewHolder>() {
 
@@ -36,22 +38,50 @@ class AppListAdapter(
     }
 
     fun filter(query: String) {
-        currentQuery = query.trim().lowercase()
+        val normalized = query.trim().lowercase()
+        if (currentQuery == normalized) return
+        currentQuery = normalized
         applyFilter()
     }
 
     fun setFilterMode(mode: AppFilterMode) {
+        if (currentFilterMode == mode) return
         currentFilterMode = mode
         applyFilter()
     }
 
     fun refreshFromBlockedSet(blocked: Set<String>) {
-        allItems.forEach { it.isBlocked = blocked.contains(it.packageName) }
+        allItems = allItems.map { entry ->
+            val shouldBlock = blocked.contains(entry.packageName)
+            if (entry.isBlocked == shouldBlock) entry else entry.copy(isBlocked = shouldBlock)
+        }
         applyFilter()
     }
 
+    private fun updateSingleEntryBlocked(packageName: String, isBlocked: Boolean) {
+        allItems = allItems.map { entry ->
+            if (entry.packageName == packageName && entry.isBlocked != isBlocked) {
+                entry.copy(isBlocked = isBlocked)
+            } else {
+                entry
+            }
+        }
+        if (currentFilterMode == AppFilterMode.BLOCKED_ONLY && !isBlocked) {
+            applyFilter()
+        } else {
+            visibleItems = visibleItems.map { entry ->
+                if (entry.packageName == packageName && entry.isBlocked != isBlocked) {
+                    entry.copy(isBlocked = isBlocked)
+                } else {
+                    entry
+                }
+            }
+        }
+    }
+
     private fun applyFilter() {
-        visibleItems = allItems.filter { item ->
+        val oldList = visibleItems
+        val newList = allItems.filter { item ->
             val matchesMode = when (currentFilterMode) {
                 AppFilterMode.ALL -> true
                 AppFilterMode.BLOCKED_ONLY -> item.isBlocked
@@ -63,7 +93,26 @@ class AppListAdapter(
                 item.packageName.lowercase().contains(currentQuery)
             matchesMode && matchesQuery
         }
-        notifyDataSetChanged()
+
+        val diffResult = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize(): Int = oldList.size
+            override fun getNewListSize(): Int = newList.size
+
+            override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                return oldList[oldItemPosition].packageName == newList[newItemPosition].packageName
+            }
+
+            override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                val old = oldList[oldItemPosition]
+                val cur = newList[newItemPosition]
+                return old.isBlocked == cur.isBlocked &&
+                    old.label == cur.label &&
+                    old.isSystemApp == cur.isSystemApp
+            }
+        })
+        visibleItems = newList
+        diffResult.dispatchUpdatesTo(this)
+        onEmptyChanged?.invoke(allItems.isNotEmpty() && visibleItems.isEmpty())
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AppViewHolder {
@@ -88,11 +137,8 @@ class AppListAdapter(
             binding.switchBlockApp.setOnCheckedChangeListener(null)
             binding.switchBlockApp.isChecked = item.isBlocked
             binding.switchBlockApp.setOnCheckedChangeListener { _, isChecked ->
-                item.isBlocked = isChecked
+                updateSingleEntryBlocked(item.packageName, isChecked)
                 onToggle(item, isChecked)
-                if (currentFilterMode == AppFilterMode.BLOCKED_ONLY && !isChecked) {
-                    applyFilter()
-                }
             }
             binding.root.setOnClickListener {
                 binding.switchBlockApp.toggle()
