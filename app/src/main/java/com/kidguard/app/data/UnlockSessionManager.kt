@@ -13,20 +13,27 @@ object UnlockSessionManager {
     @Volatile
     var onSessionChanged: (() -> Unit)? = null
 
-    fun grantTemporaryUnlock(packageName: String, durationMinutes: Int) {
+    fun grantTemporaryUnlock(
+        packageName: String,
+        durationMinutes: Int,
+        nowElapsed: Long = SystemClock.elapsedRealtime()
+    ) {
         val expiry = if (durationMinutes <= 0) {
             UNTIL_SCREEN_OFF
         } else {
-            SystemClock.elapsedRealtime() + durationMinutes * 60_000L
+            nowElapsed + durationMinutes * 60_000L
         }
         unlockedUntil[packageName] = expiry
         onSessionChanged?.invoke()
     }
 
-    fun isTemporarilyUnlocked(packageName: String): Boolean {
+    fun isTemporarilyUnlocked(
+        packageName: String,
+        nowElapsed: Long = SystemClock.elapsedRealtime()
+    ): Boolean {
         val expiry = unlockedUntil[packageName] ?: return false
         if (expiry == UNTIL_SCREEN_OFF) return true
-        if (SystemClock.elapsedRealtime() < expiry) {
+        if (nowElapsed < expiry) {
             return true
         }
         unlockedUntil.remove(packageName)
@@ -36,18 +43,16 @@ object UnlockSessionManager {
     /**
      * Returns milliseconds until the soonest timed unlock expires, or null if none exist.
      */
-    fun nextTimedExpiryDelayMs(): Long? {
-        val now = SystemClock.elapsedRealtime()
-        unlockedUntil.entries.removeIf { it.value != UNTIL_SCREEN_OFF && it.value <= now }
+    fun nextTimedExpiryDelayMs(nowElapsed: Long = SystemClock.elapsedRealtime()): Long? {
+        unlockedUntil.entries.removeIf { it.value != UNTIL_SCREEN_OFF && it.value <= nowElapsed }
         val soonestExpiry = unlockedUntil.values
             .filter { it != UNTIL_SCREEN_OFF }
             .minOrNull() ?: return null
-        return (soonestExpiry - now).coerceAtLeast(100L)
+        return (soonestExpiry - nowElapsed).coerceAtLeast(100L)
     }
 
-    fun activeUnlockCount(): Int {
-        val now = SystemClock.elapsedRealtime()
-        unlockedUntil.entries.removeIf { it.value != UNTIL_SCREEN_OFF && it.value <= now }
+    fun activeUnlockCount(nowElapsed: Long = SystemClock.elapsedRealtime()): Int {
+        unlockedUntil.entries.removeIf { it.value != UNTIL_SCREEN_OFF && it.value <= nowElapsed }
         return unlockedUntil.size
     }
 

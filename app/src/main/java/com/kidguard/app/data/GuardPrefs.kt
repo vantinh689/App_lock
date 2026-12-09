@@ -3,9 +3,9 @@ package com.kidguard.app.data
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
-import android.util.Base64
-import java.security.MessageDigest
-import java.security.SecureRandom
+import android.provider.Settings
+import com.kidguard.app.security.DomainMatcher
+import com.kidguard.app.security.PinSecurity
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -13,69 +13,146 @@ import java.util.Locale
 
 class GuardPrefs(context: Context) {
 
+    private val appContext: Context = context.applicationContext
     private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    // --- PIN Security ---
+    // --- PIN Security (PBKDF2WithHmacSHA256 + seamless SHA-256 v1 migration) ---
     fun hasPin(): Boolean = !prefs.getString(KEY_PIN_HASH, null).isNullOrEmpty()
 
     fun setPin(pin: String) {
-        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        val hash = sha256(pin, salt)
+        val record = PinSecurity.createPinRecord(pin)
         prefs.edit()
-            .putString(KEY_PIN_SALT, Base64.encodeToString(salt, Base64.NO_WRAP))
-            .putString(KEY_PIN_HASH, hash)
+            .putString(KEY_PIN_SALT, record.saltBase64)
+            .putString(KEY_PIN_HASH, record.hashHex)
+            .putInt(KEY_PIN_HASH_VERSION, record.version)
+            .putInt(KEY_PIN_ITERATIONS, record.iterations)
             .putInt(KEY_FAILED_PIN_ATTEMPTS, 0)
+            .putInt(KEY_PIN_STRIKE_LEVEL, 0)
+            .putInt(KEY_PIN_COOLDOWN_BOOT_COUNT, -1)
+            .putLong(KEY_PIN_COOLDOWN_START_ELAPSED, 0L)
             .putLong(KEY_PIN_COOLDOWN_UNTIL, 0L)
+            .putLong(KEY_PIN_COOLDOWN_END_WALL, 0L)
             .apply()
     }
 
     fun verifyPin(pin: String): Boolean {
-        val saltB64 = prefs.getString(KEY_PIN_SALT, null) ?: return false
-        val expectedHash = prefs.getString(KEY_PIN_HASH, null) ?: return false
-        val salt = Base64.decode(saltB64, Base64.NO_WRAP)
-        val actualHash = sha256(pin, salt)
-        return MessageDigest.isEqual(actualHash.toByteArray(), expectedHash.toByteArray())
+        val storedSalt = prefs.getString(KEY_PIN_SALT, null) ?: return false
+        val storedHash = prefs.getString(KEY_PIN_HASH, null) ?: return false
+        val storedVersion = prefs.getInt(KEY_PIN_HASH_VERSION, PinSecurity.HASH_VERSION_LEGACY_SHA256)
+        val storedIterations = prefs.getInt(KEY_PIN_ITERATIONS, PinSecurity.PBKDF2_ITERATIONS)
+
+        val result = PinSecurity.verifyPinWithMigration(
+            pin = pin,
+            storedHashHex = storedHash,
+            storedSaltBase64 = storedSalt,
+            storedVersion = storedVersion,
+            storedIterations = storedIterations
+        )
+        if (result.matched && result.upgradedRecord != null) {
+            val upgraded = result.upgradedRecord
+            prefs.edit()
+                .putString(KEY_PIN_SALT, upgraded.saltBase64)
+                .putString(KEY_PIN_HASH, upgraded.hashHex)
+                .putInt(KEY_PIN_HASH_VERSION, upgraded.version)
+                .putInt(KEY_PIN_ITERATIONS, upgraded.iterations)
+                .apply()
+        }
+        return result.matched
     }
 
-    /**
-     * Records a PIN attempt across both LockOverlayManager and MainActivity.
-     * Returns remaining attempts before cooldown (0 means 60s cooldown was just triggered).
-     */
-    fun recordPinFailure(sourceLabel: String): Int {
-        val attempts = prefs.getInt(KEY_FAILED_PIN_ATTEMPTS, 0) + 1
-        return if (attempts >= MAX_FAILED_PIN_ATTEMPTS) {
-            val cooldownUntil = SystemClock.elapsedRealtime() + PIN_COOLDOWN_MS
-            prefs.edit()
-                .putInt(KEY_FAILED_PIN_ATTEMPTS, 0)
-                .putLong(KEY_PIN_COOLDOWN_UNTIL, cooldownUntil)
-                .apply()
-            appendBlockLog("Cảnh báo: Nhập sai PIN $MAX_FAILED_PIN_ATTEMPTS lần tại $sourceLabel")
-            0
-        } else {
-            prefs.edit().putInt(KEY_FAILED_PIN_ATTEMPTS, attempts).apply()
-            MAX_FAILED_PIN_ATTEMPTS - attempts
+    // --- Offline Parent Recovery Code (XXXX-XXXX) ---
+    fun hasRecoveryCode(): Boolean {
+        return !prefs.getString(KEY_RECOVERY_HASH, null).isNullOrEmpty() &&
+            !prefs.getString(KEY_RECOVERY_SALT, null).isNullOrEmpty()
+    }
+
+    fun generateAndSaveRecoveryCode(): String {
+        val rawCode = PinSecurity.generateRecoveryCode()
+        val record = PinSecurity.createRecoveryRecord(rawCode)
+        prefs.edit()
+            .putString(KEY_RECOVERY_HASH, record.hashHex)
+            .putString(KEY_RECOVERY_SALT, record.saltBase64)
+            .putInt(KEY_RECOVERY_ITERATIONS, record.iterations)
+            .apply()
+        return rawCode
+    }
+
+    fun verifyRecoveryCode(candidateInput: String): Boolean {
+        val storedHash = prefs.getString(KEY_RECOVERY_HASH, null) ?: return false
+        val storedSalt = prefs.getString(KEY_RECOVERY_SALT, null) ?: return false
+        val storedIterations = prefs.getInt(KEY_RECOVERY_ITERATIONS, PinSecurity.PBKDF2_ITERATIONS)
+        return PinSecurity.verifyRecoveryCode(
+            candidateInput = candidateInput,
+            storedHashHex = storedHash,
+            storedSaltBase64 = storedSalt,
+            storedIterations = storedIterations
+        )
+    }
+
+    private fun readSystemBootCount(): Int {
+        return try {
+            Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
+        } catch (_: Exception) {
+            -1
         }
     }
 
-    fun resetPinFailures() {
+    private fun loadLockoutState(): PinSecurity.LockoutState {
+        return PinSecurity.LockoutState(
+            failedAttempts = prefs.getInt(KEY_FAILED_PIN_ATTEMPTS, 0),
+            strikeLevel = prefs.getInt(KEY_PIN_STRIKE_LEVEL, 0),
+            cooldownStartElapsed = prefs.getLong(KEY_PIN_COOLDOWN_START_ELAPSED, 0L),
+            cooldownEndElapsed = prefs.getLong(KEY_PIN_COOLDOWN_UNTIL, 0L),
+            cooldownEndWall = prefs.getLong(KEY_PIN_COOLDOWN_END_WALL, 0L),
+            bootCount = prefs.getInt(KEY_PIN_COOLDOWN_BOOT_COUNT, -1)
+        )
+    }
+
+    private fun saveLockoutState(state: PinSecurity.LockoutState) {
         prefs.edit()
-            .putInt(KEY_FAILED_PIN_ATTEMPTS, 0)
-            .putLong(KEY_PIN_COOLDOWN_UNTIL, 0L)
+            .putInt(KEY_FAILED_PIN_ATTEMPTS, state.failedAttempts)
+            .putInt(KEY_PIN_STRIKE_LEVEL, state.strikeLevel)
+            .putInt(KEY_PIN_COOLDOWN_BOOT_COUNT, state.bootCount)
+            .putLong(KEY_PIN_COOLDOWN_START_ELAPSED, state.cooldownStartElapsed)
+            .putLong(KEY_PIN_COOLDOWN_UNTIL, state.cooldownEndElapsed)
+            .putLong(KEY_PIN_COOLDOWN_END_WALL, state.cooldownEndWall)
             .apply()
     }
 
-    fun getPinCooldownRemainingSeconds(): Int {
-        val until = prefs.getLong(KEY_PIN_COOLDOWN_UNTIL, 0L)
-        if (until <= 0L) return 0
-        val now = SystemClock.elapsedRealtime()
-        // Guard against device reboot where elapsedRealtime resets below old value
-        if (until - now > PIN_COOLDOWN_MS + 5_000L) {
-            prefs.edit().putLong(KEY_PIN_COOLDOWN_UNTIL, 0L).apply()
-            return 0
+    /**
+     * Records a failed PIN or Recovery Code attempt across LockOverlayManager,
+     * BiometricUnlockActivity, and MainActivity with progressive backoff (60s -> 5m -> 15m).
+     * Returns remaining attempts before cooldown (0 means cooldown was just triggered).
+     */
+    fun recordPinFailure(sourceLabel: String): Int {
+        val result = PinSecurity.recordFailedAttempt(
+            current = loadLockoutState(),
+            nowElapsed = SystemClock.elapsedRealtime(),
+            nowWall = System.currentTimeMillis(),
+            bootCount = readSystemBootCount()
+        )
+        saveLockoutState(result.newState)
+        if (result.remainingAttempts == 0) {
+            val lockSec = result.triggeredCooldownMs / 1000L
+            appendBlockLog(
+                "Cảnh báo: Nhập sai xác thực $MAX_FAILED_PIN_ATTEMPTS lần tại $sourceLabel (khóa ${lockSec}s)"
+            )
         }
-        val rem = until - now
-        return if (rem > 0L) ((rem + 999L) / 1000L).toInt() else 0
+        return result.remainingAttempts
+    }
+
+    fun resetPinFailures() {
+        saveLockoutState(PinSecurity.LockoutState())
+    }
+
+    fun getPinCooldownRemainingSeconds(): Int {
+        return PinSecurity.computeCooldownRemainingSeconds(
+            state = loadLockoutState(),
+            nowElapsed = SystemClock.elapsedRealtime(),
+            nowWall = System.currentTimeMillis(),
+            bootCount = readSystemBootCount()
+        )
     }
 
     // --- Core Toggles ---
@@ -90,6 +167,21 @@ class GuardPrefs(context: Context) {
     var protectSettings: Boolean
         get() = prefs.getBoolean(KEY_PROTECT_SETTINGS, true)
         set(value) = prefs.edit().putBoolean(KEY_PROTECT_SETTINGS, value).apply()
+
+    var biometricUnlockEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BIOMETRIC_UNLOCK_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_BIOMETRIC_UNLOCK_ENABLED, value).apply()
+
+    var dailyQuotaMinutes: Int
+        get() = prefs.getInt(KEY_DAILY_QUOTA_MINUTES, 0)
+        set(value) {
+            val normalized = if (value in TimeAndQuotaPolicy.ALLOWED_QUOTA_OPTIONS) {
+                value
+            } else {
+                value.coerceAtLeast(0)
+            }
+            prefs.edit().putInt(KEY_DAILY_QUOTA_MINUTES, normalized).apply()
+        }
 
     var unlockDurationMinutes: Int
         get() = prefs.getInt(KEY_UNLOCK_DURATION_MIN, 15)
@@ -111,7 +203,10 @@ class GuardPrefs(context: Context) {
     }
 
     fun setBlockedDomains(domains: Set<String>) {
-        val cleaned = domains.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val cleaned = domains
+            .map { DomainMatcher.normalizeDomainEntry(it) }
+            .filter { it.isNotEmpty() }
+            .toSet()
         prefs.edit().putStringSet(KEY_BLOCKED_DOMAINS, cleaned).apply()
     }
 
@@ -215,16 +310,16 @@ class GuardPrefs(context: Context) {
         set(value) = prefs.edit().putInt(KEY_BEDTIME_END_MIN, value.coerceIn(0, 59)).apply()
 
     fun isWithinBedtimeNow(): Boolean {
-        if (!bedtimeEnabled) return false
         val cal = Calendar.getInstance()
-        val nowMinutes = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        val startMinutes = bedtimeStartHour * 60 + bedtimeStartMinute
-        val endMinutes = bedtimeEndHour * 60 + bedtimeEndMinute
-        return if (startMinutes <= endMinutes) {
-            nowMinutes in startMinutes until endMinutes
-        } else {
-            nowMinutes >= startMinutes || nowMinutes < endMinutes
-        }
+        return TimeAndQuotaPolicy.isWithinBedtime(
+            enabled = bedtimeEnabled,
+            nowHour = cal.get(Calendar.HOUR_OF_DAY),
+            nowMinute = cal.get(Calendar.MINUTE),
+            startHour = bedtimeStartHour,
+            startMinute = bedtimeStartMinute,
+            endHour = bedtimeEndHour,
+            endMinute = bedtimeEndMinute
+        )
     }
 
     fun formatBedtimeRange(): String {
@@ -256,22 +351,26 @@ class GuardPrefs(context: Context) {
         prefs.edit().remove(KEY_BLOCK_LOGS).apply()
     }
 
-    private fun sha256(pin: String, salt: ByteArray): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        digest.update(salt)
-        digest.update(pin.toByteArray(Charsets.UTF_8))
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
-
     companion object {
         private const val PREFS_NAME = "kid_guard_prefs"
         private const val KEY_PIN_HASH = "pin_hash"
         private const val KEY_PIN_SALT = "pin_salt"
+        private const val KEY_PIN_HASH_VERSION = "pin_hash_version"
+        private const val KEY_PIN_ITERATIONS = "pin_iterations"
+        private const val KEY_RECOVERY_HASH = "recovery_code_hash"
+        private const val KEY_RECOVERY_SALT = "recovery_code_salt"
+        private const val KEY_RECOVERY_ITERATIONS = "recovery_code_iterations"
         private const val KEY_FAILED_PIN_ATTEMPTS = "failed_pin_attempts"
+        private const val KEY_PIN_STRIKE_LEVEL = "pin_strike_level"
+        private const val KEY_PIN_COOLDOWN_BOOT_COUNT = "pin_cooldown_boot_count"
+        private const val KEY_PIN_COOLDOWN_START_ELAPSED = "pin_cooldown_start_elapsed"
         private const val KEY_PIN_COOLDOWN_UNTIL = "pin_cooldown_until"
+        private const val KEY_PIN_COOLDOWN_END_WALL = "pin_cooldown_end_wall"
         private const val KEY_PROTECTION_ENABLED = "protection_enabled"
         private const val KEY_BROWSER_MODE = "browser_mode"
         private const val KEY_PROTECT_SETTINGS = "protect_settings"
+        private const val KEY_BIOMETRIC_UNLOCK_ENABLED = "biometric_unlock_enabled"
+        private const val KEY_DAILY_QUOTA_MINUTES = "daily_quota_minutes"
         private const val KEY_UNLOCK_DURATION_MIN = "unlock_duration_min"
         private const val KEY_BLOCKED_PACKAGES = "blocked_packages"
         private const val KEY_STUDY_ALLOWED_PACKAGES = "study_allowed_packages"
@@ -293,7 +392,8 @@ class GuardPrefs(context: Context) {
         const val PIN_COOLDOWN_MS = 60_000L
 
         const val BROWSER_MODE_BLOCK_ALL = 0
-        const val BROWSER_MODE_YOUTUBE_ONLY = 1
+        const val BROWSER_MODE_BLOCK_DOMAINS = 1
+        const val BROWSER_MODE_YOUTUBE_ONLY = BROWSER_MODE_BLOCK_DOMAINS
 
         const val SETTINGS_PACKAGE = "com.android.settings"
         const val YOUTUBE_PACKAGE = "com.google.android.youtube"
