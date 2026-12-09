@@ -1,0 +1,84 @@
+package com.kidguard.app.core.system.accessibility
+
+import com.kidguard.app.domain.model.RelockPolicy
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UnlockSessionTrackerTest {
+
+    @Test
+    fun `IMMEDIATELY policy revokes unlock as soon as foreground app changes`() {
+        var fakeClockMs = 1_000L
+        val tracker = UnlockSessionTracker(elapsedRealtimeProvider = { fakeClockMs })
+
+        tracker.grantUnlockSession("com.whatsapp")
+        assertTrue(tracker.isPackageCurrentlyUnlocked("com.whatsapp", RelockPolicy.IMMEDIATELY, 1))
+
+        // Staying in same app keeps session alive
+        tracker.onForegroundAppChanged("com.whatsapp", RelockPolicy.IMMEDIATELY)
+        assertTrue(tracker.isPackageCurrentlyUnlocked("com.whatsapp", RelockPolicy.IMMEDIATELY, 1))
+
+        // Switching to launcher revokes session immediately
+        tracker.onForegroundAppChanged("com.sec.android.app.launcher", RelockPolicy.IMMEDIATELY)
+        assertFalse(tracker.isPackageCurrentlyUnlocked("com.whatsapp", RelockPolicy.IMMEDIATELY, 1))
+    }
+
+    @Test
+    fun `ON_SCREEN_OFF policy retains session across app switches until revokeAllSessions`() {
+        var fakeClockMs = 5_000L
+        val tracker = UnlockSessionTracker(elapsedRealtimeProvider = { fakeClockMs })
+
+        tracker.grantUnlockSession("com.google.android.apps.photos")
+        tracker.onForegroundAppChanged("com.sec.android.app.launcher", RelockPolicy.ON_SCREEN_OFF)
+        fakeClockMs += 600_000L // 10 minutes later, screen still on
+
+        assertTrue(
+            tracker.isPackageCurrentlyUnlocked(
+                "com.google.android.apps.photos",
+                RelockPolicy.ON_SCREEN_OFF,
+                timeoutMinutes = 1
+            )
+        )
+
+        // Screen turns off -> revokes all sessions
+        tracker.revokeAllSessions()
+        assertFalse(
+            tracker.isPackageCurrentlyUnlocked(
+                "com.google.android.apps.photos",
+                RelockPolicy.ON_SCREEN_OFF,
+                timeoutMinutes = 1
+            )
+        )
+    }
+
+    @Test
+    fun `AFTER_TIMEOUT policy allows return before timeout and re-locks once timeout expires`() {
+        var fakeClockMs = 10_000L
+        val tracker = UnlockSessionTracker(elapsedRealtimeProvider = { fakeClockMs })
+
+        tracker.grantUnlockSession("com.android.settings")
+        tracker.onForegroundAppChanged("com.sec.android.app.launcher", RelockPolicy.AFTER_TIMEOUT)
+
+        // Return after 90 seconds under a 3-minute timeout -> still unlocked!
+        fakeClockMs += 90_000L
+        assertTrue(
+            tracker.isPackageCurrentlyUnlocked(
+                "com.android.settings",
+                RelockPolicy.AFTER_TIMEOUT,
+                timeoutMinutes = 3
+            )
+        )
+
+        // Leave again, wait full 3 minutes -> must re-lock!
+        tracker.onForegroundAppChanged("com.sec.android.app.launcher", RelockPolicy.AFTER_TIMEOUT)
+        fakeClockMs += 180_000L
+        assertFalse(
+            tracker.isPackageCurrentlyUnlocked(
+                "com.android.settings",
+                RelockPolicy.AFTER_TIMEOUT,
+                timeoutMinutes = 3
+            )
+        )
+    }
+}
