@@ -23,5 +23,6 @@ enum class AppCategory {
     SOCIAL_MESSAGING,
     FINANCE,
     MEDIA_GALLERY,
+    GAMES,
     OTHER
 }

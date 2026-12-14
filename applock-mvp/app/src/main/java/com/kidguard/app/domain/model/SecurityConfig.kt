@@ -13,6 +13,11 @@ data class SecurityConfig(
     val strictRecentsProtectionEnabled: Boolean = true,
     val blockYoutubeShorts: Boolean = false,
     val blockFacebookReels: Boolean = false,
+    val kidModeEnabled: Boolean = false,
+    val kidModeBlockHarmfulWeb: Boolean = true,
+    val kidModeBlockShortVideos: Boolean = true,
+    val kidModeBlockAppInstalls: Boolean = true,
+    val kidModeLockGames: Boolean = true,
     val intruderSelfieEnabled: Boolean = false,
     val intruderMaxAttempts: Int = 3,
     val antiUninstallEnabled: Boolean = false

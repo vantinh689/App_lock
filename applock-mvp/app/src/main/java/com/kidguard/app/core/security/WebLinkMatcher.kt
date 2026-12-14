@@ -15,7 +15,7 @@ object WebLinkMatcher {
         RegexOption.IGNORE_CASE
     )
 
-    private data class ParsedUrlCandidate(
+    data class ParsedUrlCandidate(
         val host: String,
         val pathAndQuery: String
     )
@@ -129,6 +129,11 @@ object WebLinkMatcher {
                 label.last().isLetterOrDigit() &&
                 label.all { ch -> ch in 'a'..'z' || ch in '0'..'9' || ch == '-' }
         }
+    }
+
+    fun parseUrlCandidates(rawText: String): List<ParsedUrlCandidate> {
+        if (rawText.isBlank()) return emptyList()
+        return parseCandidates(rawText)
     }
 
     private fun parseCandidates(rawText: String): List<ParsedUrlCandidate> {

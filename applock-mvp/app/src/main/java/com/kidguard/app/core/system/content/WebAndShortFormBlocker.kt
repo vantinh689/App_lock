@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
+import com.kidguard.app.core.security.HarmfulWebCatalog
 import com.kidguard.app.core.security.WebLinkMatcher
 import com.kidguard.app.domain.model.SecurityConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -80,9 +81,15 @@ class WebAndShortFormBlocker @Inject constructor(
         config: SecurityConfig,
         hasBlockedWebRules: Boolean
     ): Boolean {
-        if (config.blockYoutubeShorts && packageName in YOUTUBE_PACKAGES) return true
-        if (config.blockFacebookReels && packageName in FACEBOOK_PACKAGES) return true
-        if (hasBlockedWebRules) {
+        val inspectYoutube = (config.blockYoutubeShorts || (config.kidModeEnabled && config.kidModeBlockShortVideos)) &&
+            packageName in YOUTUBE_PACKAGES
+        val inspectFacebook = (config.blockFacebookReels || (config.kidModeEnabled && config.kidModeBlockShortVideos)) &&
+            packageName in FACEBOOK_PACKAGES
+        if (inspectYoutube || inspectFacebook) return true
+
+        val kidWebFiltering = config.kidModeEnabled &&
+            (config.kidModeBlockHarmfulWeb || config.kidModeBlockShortVideos)
+        if (hasBlockedWebRules || kidWebFiltering) {
             // Inspect browsers AND apps capable of hosting Chrome Custom Tabs / WebViews
             return packageName != context.packageName
         }
@@ -109,9 +116,13 @@ class WebAndShortFormBlocker @Inject constructor(
         isWebRuleTemporarilyUnlocked: (String) -> Boolean,
         rootNodeProvider: () -> AccessibilityNodeInfo?
     ): ContentBlockDecision? {
-        val checkYoutube = config.blockYoutubeShorts && packageName in YOUTUBE_PACKAGES
-        val checkFacebook = config.blockFacebookReels && packageName in FACEBOOK_PACKAGES
-        val checkWeb = effectiveBlockedWebRules.isNotEmpty()
+        val checkYoutube = (config.blockYoutubeShorts || (config.kidModeEnabled && config.kidModeBlockShortVideos)) &&
+            packageName in YOUTUBE_PACKAGES
+        val checkFacebook = (config.blockFacebookReels || (config.kidModeEnabled && config.kidModeBlockShortVideos)) &&
+            packageName in FACEBOOK_PACKAGES
+        val kidWebFiltering = config.kidModeEnabled &&
+            (config.kidModeBlockHarmfulWeb || config.kidModeBlockShortVideos)
+        val checkWeb = effectiveBlockedWebRules.isNotEmpty() || kidWebFiltering
 
         if (!checkYoutube && !checkFacebook && !checkWeb) return null
 
@@ -133,7 +144,7 @@ class WebAndShortFormBlocker @Inject constructor(
                 )
             }
 
-            // 3. Browser / Custom-Tab / In-App WebView blocked link check
+            // 3. Browser / Custom-Tab / In-App WebView blocked link & Kid Mode harmful web shield
             if (checkWeb) {
                 val detectedUrl = if (isKnownBrowserPackage(packageName)) {
                     extractBrowserUrl(root, packageName)
@@ -142,10 +153,20 @@ class WebAndShortFormBlocker @Inject constructor(
                 }
 
                 if (!detectedUrl.isNullOrBlank()) {
-                    val matchedRule = WebLinkMatcher.findMatchedRule(
+                    val customRule = WebLinkMatcher.findMatchedRule(
                         rawUrlOrText = detectedUrl,
                         normalizedRules = effectiveBlockedWebRules
                     )
+                    val harmfulRule = if (customRule == null && kidWebFiltering) {
+                        HarmfulWebCatalog.findMatchedHarmfulRule(
+                            rawUrlOrText = detectedUrl,
+                            includeHarmfulFilter = config.kidModeBlockHarmfulWeb,
+                            includeShortVideoWebFeeds = config.kidModeBlockShortVideos
+                        )
+                    } else {
+                        null
+                    }
+                    val matchedRule = customRule ?: harmfulRule
                     if (matchedRule != null && !isWebRuleTemporarilyUnlocked(matchedRule)) {
                         return ContentBlockDecision.BlockedWebUrl(
                             hostPackageName = packageName,

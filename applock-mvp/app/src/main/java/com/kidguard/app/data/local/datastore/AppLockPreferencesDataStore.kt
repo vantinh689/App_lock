@@ -47,6 +47,11 @@ class AppLockPreferencesDataStore @Inject constructor(
                 strictRecentsProtectionEnabled = prefs[Keys.STRICT_RECENTS_PROTECTION] ?: true,
                 blockYoutubeShorts = prefs[Keys.BLOCK_YOUTUBE_SHORTS] ?: false,
                 blockFacebookReels = prefs[Keys.BLOCK_FACEBOOK_REELS] ?: false,
+                kidModeEnabled = prefs[Keys.KID_MODE_ENABLED] ?: false,
+                kidModeBlockHarmfulWeb = prefs[Keys.KID_MODE_BLOCK_HARMFUL_WEB] ?: true,
+                kidModeBlockShortVideos = prefs[Keys.KID_MODE_BLOCK_SHORT_VIDEOS] ?: true,
+                kidModeBlockAppInstalls = prefs[Keys.KID_MODE_BLOCK_APP_INSTALLS] ?: true,
+                kidModeLockGames = prefs[Keys.KID_MODE_LOCK_GAMES] ?: true,
                 intruderSelfieEnabled = prefs[Keys.INTRUDER_SELFIE_ENABLED] ?: false,
                 intruderMaxAttempts = (prefs[Keys.INTRUDER_MAX_ATTEMPTS] ?: 3).coerceIn(1, 10),
                 antiUninstallEnabled = prefs[Keys.ANTI_UNINSTALL_ENABLED] ?: false
@@ -99,6 +104,22 @@ class AppLockPreferencesDataStore @Inject constructor(
         dataStore.edit { it[Keys.BLOCK_FACEBOOK_REELS] = enabled }
     }
 
+    suspend fun setKidModeConfig(
+        enabled: Boolean,
+        blockHarmfulWeb: Boolean,
+        blockShortVideos: Boolean,
+        blockAppInstalls: Boolean,
+        lockGames: Boolean
+    ) {
+        dataStore.edit {
+            it[Keys.KID_MODE_ENABLED] = enabled
+            it[Keys.KID_MODE_BLOCK_HARMFUL_WEB] = blockHarmfulWeb
+            it[Keys.KID_MODE_BLOCK_SHORT_VIDEOS] = blockShortVideos
+            it[Keys.KID_MODE_BLOCK_APP_INSTALLS] = blockAppInstalls
+            it[Keys.KID_MODE_LOCK_GAMES] = lockGames
+        }
+    }
+
     suspend fun setIntruderSelfieConfig(enabled: Boolean, maxAttempts: Int) {
         dataStore.edit {
             it[Keys.INTRUDER_SELFIE_ENABLED] = enabled
@@ -123,6 +144,11 @@ class AppLockPreferencesDataStore @Inject constructor(
         val STRICT_RECENTS_PROTECTION = booleanPreferencesKey("strict_recents_protection")
         val BLOCK_YOUTUBE_SHORTS = booleanPreferencesKey("block_youtube_shorts")
         val BLOCK_FACEBOOK_REELS = booleanPreferencesKey("block_facebook_reels")
+        val KID_MODE_ENABLED = booleanPreferencesKey("kid_mode_enabled")
+        val KID_MODE_BLOCK_HARMFUL_WEB = booleanPreferencesKey("kid_mode_block_harmful_web")
+        val KID_MODE_BLOCK_SHORT_VIDEOS = booleanPreferencesKey("kid_mode_block_short_videos")
+        val KID_MODE_BLOCK_APP_INSTALLS = booleanPreferencesKey("kid_mode_block_app_installs")
+        val KID_MODE_LOCK_GAMES = booleanPreferencesKey("kid_mode_lock_games")
         val INTRUDER_SELFIE_ENABLED = booleanPreferencesKey("intruder_selfie_enabled")
         val INTRUDER_MAX_ATTEMPTS = intPreferencesKey("intruder_max_attempts")
         val ANTI_UNINSTALL_ENABLED = booleanPreferencesKey("anti_uninstall_enabled")

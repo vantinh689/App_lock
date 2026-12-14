@@ -1,8 +1,8 @@
 package com.kidguard.app.core.system
 
 /**
- * Critical system packages recommended for locking during setup to prevent intruders
- * from force-stopping VaultGuard, revoking permissions, or uninstalling protected apps.
+ * Critical system, App Store, Package Installer, and Short-Video packages
+ * used for anti-bypass protection and Kid Mode enforcement.
  */
 object SystemProtectionPackages {
     const val ANDROID_SETTINGS = "com.android.settings"
@@ -15,8 +15,38 @@ object SystemProtectionPackages {
         "com.miui.packageinstaller"
     )
 
+    val APP_STORES_AND_SIDELOADERS = setOf(
+        GOOGLE_PLAY_STORE,
+        "com.sec.android.app.samsungapps",   // Samsung Galaxy Store
+        "com.xiaomi.market",                 // Xiaomi GetApps
+        "com.heytap.market",                 // Oppo/Realme App Market
+        "com.oppo.market",
+        "com.vivo.appstore",                 // Vivo App Store
+        "com.huawei.appmarket",              // Huawei AppGallery
+        "com.apkpure.aegon",                 // APKPure
+        "com.aptoide.partners",              // Aptoide
+        "cm.aptoide.pt",
+        "com.taptap",                        // TapTap Game Store
+        "com.taptap.global",
+        "com.happymod.apk"                   // HappyMod
+    )
+
+    val SHORT_VIDEO_APPS = setOf(
+        "com.zhiliaoapp.musically",          // TikTok Global
+        "com.ss.android.ugc.trill",          // TikTok Asia
+        "com.ss.android.ugc.aweme",          // Douyin
+        "com.kwai.video",                    // Kwai
+        "com.kwai.bulldog",                  // SnackVideo
+        "video.like"                         // Likee
+    )
+
     val AUTO_SUGGEST_CRITICAL = setOf(
         ANDROID_SETTINGS,
         GOOGLE_PLAY_STORE
     ) + PACKAGE_INSTALLERS
+
+    /** Packages auto-locked whenever Kid Mode's "Block App & Game Installs" is active. */
+    val KID_MODE_INSTALL_BLOCKERS = setOf(ANDROID_SETTINGS) +
+        PACKAGE_INSTALLERS +
+        APP_STORES_AND_SIDELOADERS
 }

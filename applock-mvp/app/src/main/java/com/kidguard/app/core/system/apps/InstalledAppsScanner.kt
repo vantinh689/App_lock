@@ -2,6 +2,7 @@ package com.kidguard.app.core.system.apps
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
@@ -70,8 +71,10 @@ class InstalledAppsScanner @Inject constructor(
                         }
                 }
 
-                // Always include critical anti-bypass system packages if present on device
-                for (criticalPkg in SystemProtectionPackages.AUTO_SUGGEST_CRITICAL) {
+                // Always include critical anti-bypass & App Store packages if present on device
+                val criticalAndStorePackages = SystemProtectionPackages.AUTO_SUGGEST_CRITICAL +
+                    SystemProtectionPackages.APP_STORES_AND_SIDELOADERS
+                for (criticalPkg in criticalAndStorePackages) {
                     if (criticalPkg != selfPkg && isPackageInstalled(criticalPkg)) {
                         discoveredPackages.add(criticalPkg)
                     }
@@ -86,8 +89,9 @@ class InstalledAppsScanner @Inject constructor(
                         packageManager.getApplicationLabel(appInfo).toString()
                     }.getOrDefault(pkg).ifBlank { pkg }
 
-                    val isCritical = pkg in SystemProtectionPackages.AUTO_SUGGEST_CRITICAL
-                    val category = classifyPackage(pkg, label, isCritical)
+                    val isCritical = pkg in SystemProtectionPackages.AUTO_SUGGEST_CRITICAL ||
+                        pkg in SystemProtectionPackages.APP_STORES_AND_SIDELOADERS
+                    val category = classifyPackage(appInfo, pkg, label, isCritical)
 
                     InstalledAppInfo(
                         packageName = pkg,
@@ -132,18 +136,28 @@ class InstalledAppsScanner @Inject constructor(
         AppCategory.FINANCE -> 1
         AppCategory.SOCIAL_MESSAGING -> 2
         AppCategory.MEDIA_GALLERY -> 3
-        AppCategory.SUGGESTED_SENSITIVE -> 4
-        AppCategory.OTHER -> 5
+        AppCategory.GAMES -> 4
+        AppCategory.SUGGESTED_SENSITIVE -> 5
+        AppCategory.OTHER -> 6
     }
 
+    @Suppress("DEPRECATION")
     private fun classifyPackage(
+        appInfo: ApplicationInfo,
         packageName: String,
         label: String,
         isCritical: Boolean
     ): AppCategory {
         if (isCritical) return AppCategory.SYSTEM_CRITICAL
+        if (
+            appInfo.category == ApplicationInfo.CATEGORY_GAME ||
+            (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+        ) {
+            return AppCategory.GAMES
+        }
         val probe = "${packageName.lowercase(Locale.ROOT)} ${label.lowercase(Locale.ROOT)}"
         return when {
+            GAME_KEYWORDS.any { it in probe } -> AppCategory.GAMES
             FINANCE_KEYWORDS.any { it in probe } -> AppCategory.FINANCE
             SOCIAL_KEYWORDS.any { it in probe } -> AppCategory.SOCIAL_MESSAGING
             MEDIA_KEYWORDS.any { it in probe } -> AppCategory.MEDIA_GALLERY
@@ -166,6 +180,12 @@ class InstalledAppsScanner @Inject constructor(
         private val MEDIA_KEYWORDS = listOf(
             "gallery", "photos", "photo", "camera", "myfiles",
             "documentsui", "files", "album", "video"
+        )
+
+        private val GAME_KEYWORDS = listOf(
+            "roblox", "minecraft", "pubg", "freefire", "garena", "supercell",
+            "brawlstars", "clash", "genshin", "mobilelegends", "subway", "amongus",
+            "candycrush", "gameloft", "rovio", "miniclip", "mojang", "ea.game"
         )
     }
 }

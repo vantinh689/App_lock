@@ -47,6 +47,20 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun setBlockFacebookReels(enabled: Boolean) =
         preferencesDataStore.setBlockFacebookReels(enabled)
 
+    override suspend fun setKidModeConfig(
+        enabled: Boolean,
+        blockHarmfulWeb: Boolean,
+        blockShortVideos: Boolean,
+        blockAppInstalls: Boolean,
+        lockGames: Boolean
+    ) = preferencesDataStore.setKidModeConfig(
+        enabled = enabled,
+        blockHarmfulWeb = blockHarmfulWeb,
+        blockShortVideos = blockShortVideos,
+        blockAppInstalls = blockAppInstalls,
+        lockGames = lockGames
+    )
+
     override suspend fun setIntruderSelfieConfig(enabled: Boolean, maxAttempts: Int) =
         preferencesDataStore.setIntruderSelfieConfig(enabled, maxAttempts)
 

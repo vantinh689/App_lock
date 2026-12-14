@@ -18,6 +18,13 @@ interface SettingsRepository {
     suspend fun setStrictRecentsProtectionEnabled(enabled: Boolean)
     suspend fun setBlockYoutubeShorts(enabled: Boolean)
     suspend fun setBlockFacebookReels(enabled: Boolean)
+    suspend fun setKidModeConfig(
+        enabled: Boolean,
+        blockHarmfulWeb: Boolean = true,
+        blockShortVideos: Boolean = true,
+        blockAppInstalls: Boolean = true,
+        lockGames: Boolean = true
+    )
     suspend fun setIntruderSelfieConfig(enabled: Boolean, maxAttempts: Int = 3)
     suspend fun setAntiUninstallEnabled(enabled: Boolean)
 }

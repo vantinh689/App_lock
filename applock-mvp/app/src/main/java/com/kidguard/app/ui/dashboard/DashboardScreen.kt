@@ -56,6 +56,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.kidguard.app.domain.model.AppCategory
+import com.kidguard.app.ui.components.KidModeShieldCard
 import com.kidguard.app.ui.components.OfflinePrivacyBadge
 import com.kidguard.app.ui.components.ProtectionStatusCard
 import com.kidguard.app.ui.onboarding.GooglePlayAccessibilityDisclosureDialog
@@ -156,6 +157,15 @@ fun DashboardScreen(
                         subtitle = state.statusSubtitle,
                         actionLabel = state.statusActionLabel,
                         onActionClick = handleBannerFix
+                    )
+                }
+
+                item(key = "kid_mode_card") {
+                    KidModeShieldCard(
+                        config = state.securityConfig,
+                        detectedGamesCount = state.detectedGamesCount,
+                        onToggleKidMode = viewModel::setKidModeEnabled,
+                        onUpdateSubOptions = viewModel::updateKidModeSubOptions
                     )
                 }
 
@@ -437,6 +447,7 @@ private fun categorySubtitle(item: DashboardAppItem): String {
         AppCategory.FINANCE -> "Banking & Finance"
         AppCategory.SOCIAL_MESSAGING -> "Messaging & Social"
         AppCategory.MEDIA_GALLERY -> "Gallery & Personal Files"
+        AppCategory.GAMES -> "Game"
         AppCategory.SUGGESTED_SENSITIVE -> "Sensitive App"
         AppCategory.OTHER -> item.packageName
     }

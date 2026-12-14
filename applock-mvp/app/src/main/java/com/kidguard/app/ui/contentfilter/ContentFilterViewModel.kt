@@ -2,9 +2,13 @@ package com.kidguard.app.ui.contentfilter
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kidguard.app.core.system.apps.InstalledAppsScanner
+import com.kidguard.app.domain.model.AppCategory
 import com.kidguard.app.domain.model.BlockedLink
+import com.kidguard.app.domain.model.SecurityConfig
 import com.kidguard.app.domain.repository.BlockedLinksRepository
 import com.kidguard.app.domain.repository.SettingsRepository
+import com.kidguard.app.domain.usecase.ToggleKidModeUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -16,6 +20,8 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class ContentFilterUiState(
+    val securityConfig: SecurityConfig = SecurityConfig(),
+    val detectedGamesCount: Int = 0,
     val blockYoutubeShorts: Boolean = false,
     val blockFacebookReels: Boolean = false,
     val blockedLinks: List<BlockedLink> = emptyList(),
@@ -26,15 +32,26 @@ data class ContentFilterUiState(
 @HiltViewModel
 class ContentFilterViewModel @Inject constructor(
     private val blockedLinksRepository: BlockedLinksRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val toggleKidModeUseCase: ToggleKidModeUseCase,
+    private val installedAppsScanner: InstalledAppsScanner
 ) : ViewModel() {
 
     private data class DraftState(
         val input: String = "",
-        val error: String? = null
+        val error: String? = null,
+        val gamesCount: Int = 0
     )
 
     private val draftFlow = MutableStateFlow(DraftState())
+
+    init {
+        viewModelScope.launch {
+            val gamesCount = installedAppsScanner.getInstalledApps()
+                .count { it.category == AppCategory.GAMES }
+            draftFlow.update { it.copy(gamesCount = gamesCount) }
+        }
+    }
 
     val uiState: StateFlow<ContentFilterUiState> = combine(
         settingsRepository.securityConfigFlow,
@@ -42,6 +59,8 @@ class ContentFilterViewModel @Inject constructor(
         draftFlow
     ) { config, links, draft ->
         ContentFilterUiState(
+            securityConfig = config,
+            detectedGamesCount = draft.gamesCount,
             blockYoutubeShorts = config.blockYoutubeShorts,
             blockFacebookReels = config.blockFacebookReels,
             blockedLinks = links,
@@ -108,6 +127,28 @@ class ContentFilterViewModel @Inject constructor(
     fun setBlockFacebookReels(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepository.setBlockFacebookReels(enabled)
+        }
+    }
+
+    fun setKidModeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            toggleKidModeUseCase.setKidModeEnabled(enabled)
+        }
+    }
+
+    fun updateKidModeSubOptions(
+        blockHarmfulWeb: Boolean,
+        blockShortVideos: Boolean,
+        blockAppInstalls: Boolean,
+        lockGames: Boolean
+    ) {
+        viewModelScope.launch {
+            toggleKidModeUseCase.updateSubOptions(
+                blockHarmfulWeb = blockHarmfulWeb,
+                blockShortVideos = blockShortVideos,
+                blockAppInstalls = blockAppInstalls,
+                lockGames = lockGames
+            )
         }
     }
 }

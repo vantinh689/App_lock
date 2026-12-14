@@ -49,6 +49,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kidguard.app.domain.model.BlockedLink
+import com.kidguard.app.ui.components.KidModeShieldCard
 import com.kidguard.app.ui.components.OfflinePrivacyBadge
 import com.kidguard.app.ui.theme.VaultCardShape
 import com.kidguard.app.ui.theme.VaultPillShape
@@ -103,6 +104,16 @@ fun ContentFilterScreen(
             contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // 0. One-Tap Kid Mode Shield
+            item(key = "kid_mode_shield") {
+                KidModeShieldCard(
+                    config = state.securityConfig,
+                    detectedGamesCount = state.detectedGamesCount,
+                    onToggleKidMode = viewModel::setKidModeEnabled,
+                    onUpdateSubOptions = viewModel::updateKidModeSubOptions
+                )
+            }
+
             // 1. Short-Form Video Shields (YouTube Shorts & Facebook Reels)
             item(key = "short_form_card") {
                 Card(

@@ -18,6 +18,7 @@ import com.kidguard.app.domain.model.RelockPolicy
 import com.kidguard.app.domain.model.SecurityConfig
 import com.kidguard.app.domain.repository.LockedAppsRepository
 import com.kidguard.app.domain.repository.SettingsRepository
+import com.kidguard.app.domain.usecase.ToggleKidModeUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +33,7 @@ import javax.inject.Inject
 enum class DashboardFilter(val label: String) {
     ALL("All"),
     LOCKED("Locked"),
+    GAMES("Games"),
     SUGGESTED("Suggested"),
     SOCIAL("Messaging"),
     FINANCE("Finance"),
@@ -65,6 +67,8 @@ data class DashboardUiState(
     val statusSubtitle: String = "100% Offline • Zero-Delay Protection",
     val statusActionLabel: String? = null,
     val showAccessibilityDisclosureModal: Boolean = false,
+    val securityConfig: SecurityConfig = SecurityConfig(),
+    val detectedGamesCount: Int = 0,
     val lockedCount: Int = 0,
     val suggestedItems: List<DashboardAppItem> = emptyList(),
     val otherItems: List<DashboardAppItem> = emptyList()
@@ -76,6 +80,7 @@ class DashboardViewModel @Inject constructor(
     private val installedAppsScanner: InstalledAppsScanner,
     private val lockedAppsRepository: LockedAppsRepository,
     private val settingsRepository: SettingsRepository,
+    private val toggleKidModeUseCase: ToggleKidModeUseCase,
     private val accessibilityStatusHelper: AccessibilityServiceStatusHelper,
     private val accessibilityPermissionNavigator: AccessibilityPermissionNavigator,
     private val oemBatteryHelper: OemBatteryHelper
@@ -173,6 +178,28 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
+    fun setKidModeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            toggleKidModeUseCase.setKidModeEnabled(enabled)
+        }
+    }
+
+    fun updateKidModeSubOptions(
+        blockHarmfulWeb: Boolean,
+        blockShortVideos: Boolean,
+        blockAppInstalls: Boolean,
+        lockGames: Boolean
+    ) {
+        viewModelScope.launch {
+            toggleKidModeUseCase.updateSubOptions(
+                blockHarmfulWeb = blockHarmfulWeb,
+                blockShortVideos = blockShortVideos,
+                blockAppInstalls = blockAppInstalls,
+                lockGames = lockGames
+            )
+        }
+    }
+
     fun buildOverlayIntent(): Intent {
         return Intent(
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -239,6 +266,7 @@ class DashboardViewModel @Inject constructor(
         }
 
         val lockedTotal = merged.count { it.isLocked }
+        val gamesTotal = merged.count { it.category == AppCategory.GAMES }
         val trimmedQuery = controls.searchQuery.trim()
 
         val filtered = merged.filter { item ->
@@ -248,6 +276,7 @@ class DashboardViewModel @Inject constructor(
             val matchesTab = when (controls.filter) {
                 DashboardFilter.ALL -> true
                 DashboardFilter.LOCKED -> item.isLocked
+                DashboardFilter.GAMES -> item.category == AppCategory.GAMES
                 DashboardFilter.SUGGESTED -> item.isSuggestedSensitive
                 DashboardFilter.SOCIAL -> item.category == AppCategory.SOCIAL_MESSAGING
                 DashboardFilter.FINANCE -> item.category == AppCategory.FINANCE
@@ -319,6 +348,8 @@ class DashboardViewModel @Inject constructor(
             statusSubtitle = subtitle,
             statusActionLabel = actionLabel,
             showAccessibilityDisclosureModal = controls.showDisclosureModal,
+            securityConfig = config,
+            detectedGamesCount = gamesTotal,
             lockedCount = lockedTotal,
             suggestedItems = suggestedSection,
             otherItems = otherSection
