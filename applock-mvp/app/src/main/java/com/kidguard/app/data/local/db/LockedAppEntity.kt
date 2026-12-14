@@ -17,7 +17,8 @@ data class LockedAppEntity(
     val isLocked: Boolean,
     val fakeCrashEnabled: Boolean,
     val categoryName: String,
-    val updatedAtEpochMillis: Long
+    val updatedAtEpochMillis: Long,
+    val lockUntilEpochMillis: Long? = null
 ) {
     fun toDomain(): LockedApp = LockedApp(
         packageName = packageName,
@@ -25,7 +26,8 @@ data class LockedAppEntity(
         isLocked = isLocked,
         fakeCrashEnabled = fakeCrashEnabled,
         category = runCatching { AppCategory.valueOf(categoryName) }.getOrDefault(AppCategory.OTHER),
-        updatedAtEpochMillis = updatedAtEpochMillis
+        updatedAtEpochMillis = updatedAtEpochMillis,
+        lockUntilEpochMillis = lockUntilEpochMillis
     )
 }
 
@@ -35,5 +37,6 @@ fun LockedApp.toEntity(): LockedAppEntity = LockedAppEntity(
     isLocked = isLocked,
     fakeCrashEnabled = fakeCrashEnabled,
     categoryName = category.name,
-    updatedAtEpochMillis = updatedAtEpochMillis
+    updatedAtEpochMillis = updatedAtEpochMillis,
+    lockUntilEpochMillis = lockUntilEpochMillis
 )

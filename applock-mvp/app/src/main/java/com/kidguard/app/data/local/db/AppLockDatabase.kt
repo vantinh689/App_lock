@@ -11,7 +11,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         IntruderLogEntity::class,
         BlockedLinkEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class AppLockDatabase : RoomDatabase() {
@@ -21,6 +21,12 @@ abstract class AppLockDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "vaultguard_applock.db"
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE locked_apps ADD COLUMN lockUntilEpochMillis INTEGER")
+            }
+        }
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {

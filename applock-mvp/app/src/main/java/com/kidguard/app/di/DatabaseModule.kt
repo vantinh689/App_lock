@@ -37,7 +37,7 @@ object DatabaseModule {
             AppLockDatabase::class.java,
             AppLockDatabase.DATABASE_NAME
         )
-            .addMigrations(AppLockDatabase.MIGRATION_1_2)
+            .addMigrations(AppLockDatabase.MIGRATION_1_2, AppLockDatabase.MIGRATION_2_3)
             .build()
     }
 

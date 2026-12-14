@@ -36,6 +36,17 @@ class KidModePolicyTest {
         assertNull(on.copy(kidModeLockGames = false).kidModeCategory("new.app", AppCategory.GAMES))
     }
 
+    @Test fun installBlockingLocksPlayStoreAndInstallersButLeavesSettingsAccessible() {
+        val config = on.copy(kidModeBlockAppInstalls = true)
+        val category = AppCategory.SYSTEM_CRITICAL
+        assertNotNull(config.effectiveLock("com.android.vending", null, category, null))
+        assertNotNull(config.effectiveLock("com.android.packageinstaller", null, category, null))
+        assertNull(config.effectiveLock("com.android.settings", null, category, null))
+
+        val manual = LockedApp("com.android.settings", "Settings", true)
+        assertSame(manual, config.effectiveLock(manual.packageName, manual, category, null))
+    }
+
     @Test fun optionsAreIndependent() {
         val config = on.copy(kidModeBlockTikTok = false, kidModeBlockAppInstalls = false)
         assertNull(config.kidModeCategory("com.zhiliaoapp.musically", null))

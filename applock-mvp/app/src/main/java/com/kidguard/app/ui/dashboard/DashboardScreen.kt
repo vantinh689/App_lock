@@ -26,6 +26,8 @@ import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -259,6 +261,7 @@ fun DashboardScreen(
                             item = app,
                             cachedIcon = viewModel.getCachedIcon(app.packageName),
                             loadIcon = { viewModel.loadIcon(app.packageName) },
+                            onTimedLock = { minutes -> viewModel.toggleAppLock(app, true, minutes) },
                             onToggleLock = { locked -> viewModel.toggleAppLock(app, locked) },
                             onToggleFakeCrash = { stealth -> viewModel.toggleFakeCrash(app, stealth) }
                         )
@@ -280,6 +283,7 @@ fun DashboardScreen(
                             item = app,
                             cachedIcon = viewModel.getCachedIcon(app.packageName),
                             loadIcon = { viewModel.loadIcon(app.packageName) },
+                            onTimedLock = { minutes -> viewModel.toggleAppLock(app, true, minutes) },
                             onToggleLock = { locked -> viewModel.toggleAppLock(app, locked) },
                             onToggleFakeCrash = { stealth -> viewModel.toggleFakeCrash(app, stealth) }
                         )
@@ -314,10 +318,44 @@ private fun AppLockRowCard(
     item: DashboardAppItem,
     cachedIcon: ImageBitmap?,
     loadIcon: suspend () -> ImageBitmap?,
+    onTimedLock: (Int?) -> Unit,
     onToggleLock: (Boolean) -> Unit,
     onToggleFakeCrash: (Boolean) -> Unit
 ) {
     val semantic = VaultThemeExtras.semanticColors
+    var choosingDuration by remember(item.packageName) { mutableStateOf(false) }
+    if (choosingDuration && !item.lockedByKidMode) {
+        AlertDialog(
+            onDismissRequest = { choosingDuration = false },
+            title = { Text("Lock ${item.appLabel}") },
+            text = {
+                Column {
+                    Text("Lock now and unlock automatically when the timer ends.")
+                    if (item.manuallyLocked) {
+                        Text("Choosing a duration replaces the current lock.")
+                    }
+                    listOf(5, 15, 30, 60).forEach { minutes ->
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                choosingDuration = false
+                                onTimedLock(minutes)
+                            }
+                        ) { Text("$minutes minutes") }
+                    }
+                    if (item.lockUntilEpochMillis != null) {
+                        TextButton(onClick = {
+                            choosingDuration = false
+                            onTimedLock(null)
+                        }) { Text("Keep locked without a timer") }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { choosingDuration = false }) { Text("Cancel") }
+            }
+        )
+    }
     var iconBitmap by remember(item.packageName) { mutableStateOf(cachedIcon) }
 
     LaunchedEffect(item.packageName) {
@@ -422,10 +460,31 @@ private fun AppLockRowCard(
                     )
                 }
 
+                if (!item.lockedByKidMode) {
+                    IconButton(onClick = { choosingDuration = true }) {
+                        Icon(
+                            Icons.Outlined.Timer,
+                            contentDescription = "Set lock timer for ${item.appLabel}",
+                            tint = if (item.lockUntilEpochMillis != null) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 Switch(
                     checked = item.isLocked,
                     enabled = !item.lockedByKidMode,
                     onCheckedChange = onToggleLock
+                )
+            }
+
+            item.lockUntilEpochMillis?.let { end ->
+                val time = android.text.format.DateFormat.getTimeFormat(LocalContext.current)
+                    .format(java.util.Date(end))
+                Text(
+                    if (item.lockedByKidMode) "Timer ends at $time • Kid Mode stays on"
+                    else "Locked until $time",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
 

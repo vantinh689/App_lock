@@ -76,6 +76,7 @@ data class DashboardAppItem(
     val isCriticalAntiBypass: Boolean,
     val isLocked: Boolean,
     val manuallyLocked: Boolean,
+    val lockUntilEpochMillis: Long?,
     val lockedByKidMode: Boolean = false,
     val fakeCrashEnabled: Boolean
 )
@@ -178,7 +179,7 @@ class DashboardViewModel @Inject constructor(
         controlsFlow.update { it.copy(searchQuery = "", filter = DashboardFilter.ALL) }
     }
 
-    fun toggleAppLock(item: DashboardAppItem, shouldLock: Boolean) {
+    fun toggleAppLock(item: DashboardAppItem, shouldLock: Boolean, durationMinutes: Int? = null) {
         viewModelScope.launch {
             // A saved timeout or screen-off session must not outlive a manual lock change.
             unlockSessionTracker.revokePackageSession(item.packageName)
@@ -187,7 +188,8 @@ class DashboardViewModel @Inject constructor(
                 appLabel = item.appLabel,
                 isLocked = shouldLock,
                 fakeCrashEnabled = item.fakeCrashEnabled,
-                category = item.category
+                category = item.category,
+                durationMinutes = durationMinutes
             )
         }
     }
@@ -294,6 +296,7 @@ class DashboardViewModel @Inject constructor(
                 isSuggestedSensitive = app.isSuggestedSensitive,
                 isCriticalAntiBypass = app.isAutoSuggestedCritical,
                 isLocked = (record?.isLocked ?: false) || enforcedByKidMode,
+                lockUntilEpochMillis = record?.lockUntilEpochMillis,
                 manuallyLocked = record?.isLocked == true,
                 lockedByKidMode = enforcedByKidMode,
                 fakeCrashEnabled = record?.fakeCrashEnabled ?: false

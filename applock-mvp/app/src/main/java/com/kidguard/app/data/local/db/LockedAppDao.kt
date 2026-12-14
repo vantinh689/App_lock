@@ -24,6 +24,12 @@ interface LockedAppDao {
     @Query("UPDATE locked_apps SET fakeCrashEnabled = :enabled, updatedAtEpochMillis = :updatedAt WHERE packageName = :packageName")
     suspend fun updateFakeCrash(packageName: String, enabled: Boolean, updatedAt: Long)
 
+    @Query("""
+        UPDATE locked_apps SET isLocked = 0, lockUntilEpochMillis = NULL, updatedAtEpochMillis = :now
+        WHERE isLocked = 1 AND lockUntilEpochMillis <= :now
+    """)
+    suspend fun expireLocks(now: Long)
+
     @Query("SELECT * FROM locked_apps WHERE packageName = :packageName LIMIT 1")
     suspend fun getByPackageName(packageName: String): LockedAppEntity?
 }

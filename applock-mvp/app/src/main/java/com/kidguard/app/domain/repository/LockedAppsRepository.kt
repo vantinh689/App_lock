@@ -19,7 +19,8 @@ interface LockedAppsRepository {
         appLabel: String,
         isLocked: Boolean,
         fakeCrashEnabled: Boolean = false,
-        category: AppCategory = AppCategory.OTHER
+        category: AppCategory = AppCategory.OTHER,
+        durationMinutes: Int? = null
     )
 
     suspend fun setFakeCrashEnabled(packageName: String, enabled: Boolean)

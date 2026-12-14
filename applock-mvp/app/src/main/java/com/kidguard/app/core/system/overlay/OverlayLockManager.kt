@@ -84,6 +84,16 @@ class OverlayLockManager @Inject constructor(
     val isOverlayVisible: Boolean
         get() = rootContainer != null && activeOverlayPackage != null
 
+    @MainThread
+    fun dismissExpiredAppLock() {
+        val current = uiStateFlow.value ?: return
+        if (!current.isAntiTamperIntercept && current.customUnlockSessionKey == null &&
+            stateHolder.getLockedAppSnapshot(current.targetPackageName) == null
+        ) {
+            dismissOverlay()
+        }
+    }
+
     init {
         appScope.launch(mainDispatcher) {
             biometricCoordinator.authResults.collectLatest { result ->

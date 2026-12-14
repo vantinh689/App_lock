@@ -80,7 +80,8 @@ class LockEngineStateHolder @Inject constructor(
     fun getLockedAppSnapshot(packageName: String): LockedApp? {
         val app = scanner.snapshot(packageName)
         return _securityConfig.value.effectiveLock(
-            packageName, _lockedAppsMap.value[packageName], app?.category, app?.appLabel
+            packageName, _lockedAppsMap.value[packageName]?.takeIf { it.isLockedAt(System.currentTimeMillis()) },
+            app?.category, app?.appLabel
         )
     }
 

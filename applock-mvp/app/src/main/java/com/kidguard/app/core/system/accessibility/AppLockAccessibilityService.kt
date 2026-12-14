@@ -28,6 +28,10 @@ import com.kidguard.app.domain.model.SecurityConfig
 import com.kidguard.app.ui.lockoverlay.BiometricAuthActivity
 import com.kidguard.app.ui.lockoverlay.ManageSpaceProtectionActivity
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
@@ -109,6 +113,7 @@ class AppLockAccessibilityService : AccessibilityService() {
 
     private var isReceiverRegistered = false
 
+    private var lockChanges: Job? = null
     private val windowHandler = Handler(Looper.getMainLooper())
     private val settledWindowCheck = Runnable {
         if (stateHolder.isAccessibilityServiceRunning && powerManager.isInteractive &&
@@ -139,6 +144,14 @@ class AppLockAccessibilityService : AccessibilityService() {
         refreshInputMethodPackages()
         webAndShortFormBlocker.refreshBrowserPackages()
         registerScreenReceiver()
+        lockChanges?.cancel()
+        lockChanges = CoroutineScope(Dispatchers.Main.immediate).launch {
+            stateHolder.lockedAppsMap.collect {
+                overlayLockManager.dismissExpiredAppLock()
+                // A newly locked app may already be visible in split screen.
+                scheduleWindowCheck()
+            }
+        }
         scheduleWindowCheck()
     }
 
@@ -545,6 +558,7 @@ class AppLockAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         windowHandler.removeCallbacks(settledWindowCheck)
+        lockChanges?.cancel()
         stateHolder.isAccessibilityServiceRunning = false
         overlayLockManager.dismissOverlay()
         unregisterScreenReceiver()
@@ -553,6 +567,7 @@ class AppLockAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         windowHandler.removeCallbacks(settledWindowCheck)
+        lockChanges?.cancel()
         stateHolder.isAccessibilityServiceRunning = false
         overlayLockManager.dismissOverlay()
         unregisterScreenReceiver()

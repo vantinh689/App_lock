@@ -6,5 +6,9 @@ data class LockedApp(
     val isLocked: Boolean,
     val fakeCrashEnabled: Boolean = false,
     val category: AppCategory = AppCategory.OTHER,
-    val updatedAtEpochMillis: Long = System.currentTimeMillis()
-)
+    val updatedAtEpochMillis: Long = System.currentTimeMillis(),
+    val lockUntilEpochMillis: Long? = null
+) {
+    fun isLockedAt(now: Long): Boolean =
+        isLocked && (lockUntilEpochMillis == null || now < lockUntilEpochMillis)
+}

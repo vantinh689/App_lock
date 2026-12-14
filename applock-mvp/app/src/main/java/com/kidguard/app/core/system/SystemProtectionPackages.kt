@@ -53,9 +53,7 @@ object SystemProtectionPackages {
     ) + PACKAGE_INSTALLERS
 
     /** Packages auto-locked whenever Kid Mode's "Block App & Game Installs" is active. */
-    val KID_MODE_INSTALL_BLOCKERS = setOf(ANDROID_SETTINGS) +
-        PACKAGE_INSTALLERS +
-        APP_STORES_AND_SIDELOADERS
+    val KID_MODE_INSTALL_BLOCKERS = PACKAGE_INSTALLERS + APP_STORES_AND_SIDELOADERS
 
     fun isTikTokPackage(packageName: String): Boolean {
         return packageName in TIKTOK_PACKAGES ||
