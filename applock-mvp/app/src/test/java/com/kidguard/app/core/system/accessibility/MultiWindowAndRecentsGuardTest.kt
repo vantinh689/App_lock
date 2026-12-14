@@ -8,6 +8,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MultiWindowAndRecentsGuardTest {
+    @Test
+    fun eachVisibleAppNeedsItsOwnSessionEvenWhenWindowOrderChanges() {
+        val tracker = UnlockSessionTracker { 0L }
+        val policy = com.kidguard.app.domain.model.RelockPolicy.IMMEDIATELY
+        fun prompt(vararg visible: String) = MultiWindowAndRecentsGuard.findUnauthorizedLockedWindow(
+            visible.toList(), "self", { LockedApp(it, it, true) },
+            { tracker.isPackageCurrentlyUnlocked(it, policy, 1) }
+        )?.packageName
+
+        assertEquals("popup", prompt("popup"))
+        tracker.grantUnlockSession("popup")
+        assertEquals("pane", prompt("self", "popup", "pane"))
+        tracker.grantUnlockSession("pane")
+        assertNull(prompt("pane", "popup"))
+        tracker.onVisibleAppsChanged(setOf("pane"), policy)
+        assertEquals("popup", prompt("pane", "popup"))
+    }
+
 
     @Test
     fun `detects locked app visible in Split-Screen or Freeform alongside unlocked app`() {

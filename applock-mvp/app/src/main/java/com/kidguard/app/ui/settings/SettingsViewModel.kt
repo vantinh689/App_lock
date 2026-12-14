@@ -183,43 +183,19 @@ class SettingsViewModel @Inject constructor(
 
     fun buildEnableDeviceAdminIntent(): Intent = deviceAdminManager.buildEnableAdminIntent()
 
-    fun disableDeviceAdmin() {
-        antiTamperSessionManager.unlockAdminSession(
-            AntiTamperSessionManager.DEFAULT_UNLOCK_DURATION_MS
-        )
-        deviceAdminManager.removeActiveAdminIfEnabled()
-        viewModelScope.launch {
-            settingsRepository.setAntiUninstallEnabled(false)
-            refreshSystemStatus()
-        }
-    }
+    suspend fun verifyAdminPin(pin: CharArray): Boolean =
+        verifyUnlockCredentialUseCase.verifyPin(pin)
 
-    fun verifyPinForDisableAndUninstall(
-        pinChars: CharArray,
-        onAuthorized: (Intent) -> Unit,
-        onRejected: () -> Unit
-    ) {
-        viewModelScope.launch {
-            val valid = verifyUnlockCredentialUseCase.verifyPin(pinChars)
-            if (valid) {
-                executeAuthorizedUninstallPrep(onAuthorized)
-            } else {
-                onRejected()
-            }
-        }
-    }
+    suspend fun verifyAdminPattern(nodes: List<Int>): Boolean =
+        verifyUnlockCredentialUseCase.verifyPattern(nodes)
 
-    fun verifyPatternForDisableAndUninstall(
-        nodes: List<Int>,
-        onAuthorized: (Intent) -> Unit,
-        onRejected: () -> Unit
-    ) {
+    internal fun completeAdminAction(action: AdminAction, onUninstall: (Intent) -> Unit) {
         viewModelScope.launch {
-            val valid = verifyUnlockCredentialUseCase.verifyPattern(nodes)
-            if (valid) {
-                executeAuthorizedUninstallPrep(onAuthorized)
+            if (action == AdminAction.UNINSTALL) {
+                executeAuthorizedUninstallPrep(onUninstall)
             } else {
-                onRejected()
+                deviceAdminManager.removeActiveAdminIfEnabled()
+                refreshSystemStatus()
             }
         }
     }
@@ -244,3 +220,5 @@ class SettingsViewModel @Inject constructor(
     fun buildOemBackgroundSettingsIntent(): Intent =
         oemBatteryHelper.buildOemAutostartOrBackgroundIntent()
 }
+
+internal enum class AdminAction { DISABLE, UNINSTALL }

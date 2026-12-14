@@ -5,6 +5,8 @@ import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,12 +36,7 @@ import com.kidguard.app.ui.theme.VaultGuardTheme
 import com.kidguard.app.ui.theme.VaultPillShape
 import dagger.hilt.android.AndroidEntryPoint
 
-/**
- * Layer 3 Anti-Tamper Protection (`android:manageSpaceActivity` in `AndroidManifest.xml`):
- * Replaces Android's destructive "Clear Data / Clear Storage" button in System Settings
- * with this protected screen so intruders cannot wipe VaultGuard's locked-app database
- * or credentials even if AccessibilityService is temporarily unavailable.
- */
+/** Android Settings can route storage management here. This screen never erases data. */
 @AndroidEntryPoint
 class ManageSpaceProtectionActivity : AppCompatActivity() {
 
@@ -61,6 +58,7 @@ class ManageSpaceProtectionActivity : AppCompatActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             .systemBarsPadding()
+                            .verticalScroll(rememberScrollState())
                             .padding(28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
@@ -88,7 +86,7 @@ class ManageSpaceProtectionActivity : AppCompatActivity() {
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Direct 'Clear Data' from Android Settings is disabled to prevent unauthorized bypass of your locked apps. Open VaultGuard and authenticate with your Master PIN to manage Intruder logs or uninstall cleanly.",
+                            text = "This screen cannot erase your saved locks, credentials, or settings. To manage logs or uninstall, open VaultGuard and verify your PIN or pattern.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center

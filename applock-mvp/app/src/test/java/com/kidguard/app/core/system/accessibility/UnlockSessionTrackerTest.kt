@@ -6,6 +6,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UnlockSessionTrackerTest {
+    @Test
+    fun splitAndPopupSessionsFollowVisibilityAcrossFocusAndRotation() {
+        val tracker = UnlockSessionTracker { 100L }
+        val policy = RelockPolicy.IMMEDIATELY
+        tracker.grantUnlockSession("left")
+        tracker.grantUnlockSession("popup")
+        tracker.onVisibleAppsChanged(setOf("popup", "left"), policy)
+        tracker.onVisibleAppsChanged(emptySet(), policy)
+        tracker.onVisibleAppsChanged(setOf("left", "popup"), policy)
+        assertTrue(tracker.isPackageCurrentlyUnlocked("left", policy, 1))
+        assertTrue(tracker.isPackageCurrentlyUnlocked("popup", policy, 1))
+        tracker.onVisibleAppsChanged(setOf("left"), policy)
+        assertFalse(tracker.isPackageCurrentlyUnlocked("popup", policy, 1))
+        assertTrue(tracker.isPackageCurrentlyUnlocked("left", policy, 1))
+    }
+
 
     @Test
     fun `IMMEDIATELY policy revokes unlock as soon as foreground app changes`() {

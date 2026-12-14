@@ -1,5 +1,7 @@
 package com.kidguard.app.ui.settings
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipDescription
@@ -88,7 +90,7 @@ fun SettingsScreen(
     var showChangeCredentialDialog by remember { mutableStateOf(false) }
     var showCameraRationaleDialog by remember { mutableStateOf(false) }
     var showDeviceAdminRationaleDialog by remember { mutableStateOf(false) }
-    var showUninstallPinGateDialog by remember { mutableStateOf(false) }
+    var adminAction by remember { mutableStateOf<AdminAction?>(null) }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -247,34 +249,39 @@ fun SettingsScreen(
         )
     }
 
-    if (showUninstallPinGateDialog) {
-        VerifyOwnerForUninstallDialog(
+    adminAction?.let { action ->
+        val scope = rememberCoroutineScope()
+        var verifying by remember(action) { mutableStateOf(false) }
+        fun verify(onError: () -> Unit, check: suspend () -> Boolean) {
+            verifying = true
+            scope.launch {
+                val valid = check()
+                if (adminAction != action) return@launch
+                verifying = false
+                if (valid) {
+                    adminAction = null
+                    viewModel.completeAdminAction(action) { intent ->
+                        onPrepareExternalNavigation()
+                        runCatching { context.startActivity(intent) }
+                    }
+                } else {
+                    onError()
+                }
+            }
+        }
+        VerifyAdminActionDialog(
+            action = action,
             authMethod = state.config.authMethod,
             pinLength = state.config.pinLength,
             shufflePinPad = state.config.shufflePinPad,
-            onVerifyPin = { pinChars, onError ->
-                viewModel.verifyPinForDisableAndUninstall(
-                    pinChars = pinChars,
-                    onAuthorized = { deleteIntent ->
-                        showUninstallPinGateDialog = false
-                        onPrepareExternalNavigation()
-                        runCatching { context.startActivity(deleteIntent) }
-                    },
-                    onRejected = onError
-                )
+            onVerifyPin = { pin, onError ->
+                if (verifying) pin.fill('\u0000')
+                else verify(onError) { viewModel.verifyAdminPin(pin) }
             },
             onVerifyPattern = { nodes, onError ->
-                viewModel.verifyPatternForDisableAndUninstall(
-                    nodes = nodes,
-                    onAuthorized = { deleteIntent ->
-                        showUninstallPinGateDialog = false
-                        onPrepareExternalNavigation()
-                        runCatching { context.startActivity(deleteIntent) }
-                    },
-                    onRejected = onError
-                )
+                if (!verifying) verify(onError) { viewModel.verifyAdminPattern(nodes) }
             },
-            onDismiss = { showUninstallPinGateDialog = false }
+            onDismiss = { adminAction = null }
         )
     }
 
@@ -462,16 +469,16 @@ fun SettingsScreen(
         }
 
         // 4. Anti-Uninstall Protection Card
-        SettingsSectionCard(title = "Anti-Bypass & Anti-Uninstall") {
+        SettingsSectionCard(title = "Storage and uninstall protection") {
             SettingToggleRow(
-                title = "Block Unauthorized Uninstallation",
-                subtitle = "Uses Android Device Admin so intruders cannot uninstall or force-stop VaultGuard",
+                title = "Protect app data and prevent removal",
+                subtitle = "Device Admin helps prevent clearing VaultGuard data from Android Settings. Support varies by device.",
                 checked = state.isDeviceAdminActive,
                 onCheckedChange = { enable ->
                     if (enable) {
                         showDeviceAdminRationaleDialog = true
                     } else {
-                        viewModel.disableDeviceAdmin()
+                        adminAction = AdminAction.DISABLE
                     }
                 }
             )
@@ -480,7 +487,7 @@ fun SettingsScreen(
             HorizontalDivider(modifier = Modifier.padding(bottom = 12.dp))
 
             OutlinedButton(
-                onClick = { showUninstallPinGateDialog = true },
+                onClick = { adminAction = AdminAction.UNINSTALL },
                 shape = VaultPillShape,
                 border = BorderStroke(1.dp, semantic.dangerRed.copy(alpha = 0.7f)),
                 colors = ButtonDefaults.outlinedButtonColors(
@@ -711,7 +718,8 @@ private fun ChangeCredentialDialog(
 }
 
 @Composable
-private fun VerifyOwnerForUninstallDialog(
+private fun VerifyAdminActionDialog(
+    action: AdminAction,
     authMethod: AuthMethod,
     pinLength: Int,
     shufflePinPad: Boolean,
@@ -727,14 +735,16 @@ private fun VerifyOwnerForUninstallDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         shape = VaultDialogShape,
-        title = { Text("Confirm Master Lock to Uninstall") },
+        title = { Text(if (action == AdminAction.UNINSTALL) "Confirm uninstall" else "Turn off Device Admin?") },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = if (hasError) {
-                        "Incorrect credential — uninstallation blocked"
+                        "Incorrect credential. No changes made."
+                    } else if (action == AdminAction.DISABLE) {
+                        "Verify your PIN or pattern to remove Device Admin protection. App locks will stay enabled."
                     } else {
-                        "Verify your Master Lock to deactivate Device Admin and launch Android Uninstaller:"
+                        "Verify your PIN or pattern to disable protection and open the Android uninstaller."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (hasError) semantic.dangerRed else MaterialTheme.colorScheme.onSurfaceVariant,

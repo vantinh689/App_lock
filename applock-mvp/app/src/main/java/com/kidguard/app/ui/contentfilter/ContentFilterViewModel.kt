@@ -2,7 +2,7 @@ package com.kidguard.app.ui.contentfilter
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.kidguard.app.core.security.HarmfulWebCatalog
+import com.kidguard.app.core.system.kidModeWebRules
 import com.kidguard.app.core.system.kidModeCategory
 import com.kidguard.app.core.system.apps.InstalledAppsScanner
 import com.kidguard.app.domain.model.AppCategory
@@ -68,17 +68,7 @@ class ContentFilterViewModel @Inject constructor(
         val kidModeAppLabels = draft.installedApps.filter { app ->
             config.kidModeCategory(app.packageName, app.category) != null
         }.map { it.appLabel }
-        val kidModeWebRules = buildList {
-            if (config.kidModeEnabled && config.kidModeBlockTikTok) {
-                addAll(HarmfulWebCatalog.TIKTOK_WEB_RULES.sorted())
-            }
-            if (config.kidModeEnabled && config.kidModeBlockShortVideos) {
-                addAll(HarmfulWebCatalog.SHORT_VIDEO_WEB_RULES.sorted())
-            }
-            if (config.kidModeEnabled && config.kidModeBlockHarmfulWeb) {
-                addAll(HarmfulWebCatalog.HARMFUL_AND_SIDELOAD_DOMAINS.sorted())
-            }
-        }.distinct()
+        val kidModeWebRules = config.kidModeWebRules()
         ContentFilterUiState(
             securityConfig = config,
             detectedGamesCount = draft.gamesCount,

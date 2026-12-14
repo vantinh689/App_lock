@@ -47,8 +47,11 @@ class LockEngineStateHolder @Inject constructor(
     @Volatile
     private var hasConfiguredCredentialsSnapshot: Boolean = false
 
-    @Volatile
-    var isAccessibilityServiceRunning: Boolean = false
+    private val serviceRunning = MutableStateFlow(false)
+    val accessibilityConnected = serviceRunning.asStateFlow()
+    var isAccessibilityServiceRunning: Boolean
+        get() = serviceRunning.value
+        set(value) { serviceRunning.value = value }
 
     init {
         appScope.launch(ioDispatcher) {

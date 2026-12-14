@@ -60,8 +60,10 @@ fun PinPad(
     resetKey: Any = Unit,
     onPinCompleted: (CharArray) -> Unit,
     onBiometricClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
+    val keySize = if (compact) 48.dp else 72.dp
     val view = LocalView.current
     val semantic = VaultThemeExtras.semanticColors
     val shakeOffset = remember { Animatable(0f) }
@@ -96,7 +98,7 @@ fun PinPad(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
                 .offset { IntOffset(shakeOffset.value.roundToInt(), 0) }
-                .padding(vertical = 16.dp)
+                .padding(vertical = if (compact) 4.dp else 16.dp)
         ) {
             repeat(pinLength) { index ->
                 val isFilled = index < enteredDigits.size
@@ -131,13 +133,14 @@ fun PinPad(
         )
 
         Column(
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             for (row in rows) {
                 Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
                     for (digit in row) {
                         TactileDigitKey(
+                            keySize = keySize,
                             label = digit.toString(),
                             enabled = !isLockedOut,
                             onClick = {
@@ -163,6 +166,7 @@ fun PinPad(
             ) {
                 if (showBiometricButton && onBiometricClick != null) {
                     TactileIconKey(
+                        keySize = keySize,
                         isAccent = true,
                         onClick = onBiometricClick
                     ) {
@@ -174,11 +178,12 @@ fun PinPad(
                         )
                     }
                 } else {
-                    Spacer(modifier = Modifier.size(72.dp))
+                    Spacer(modifier = Modifier.size(keySize))
                 }
 
                 val lastDigit = keypadDigits[9]
                 TactileDigitKey(
+                    keySize = keySize,
                     label = lastDigit.toString(),
                     enabled = !isLockedOut,
                     onClick = {
@@ -195,6 +200,7 @@ fun PinPad(
                 )
 
                 TactileIconKey(
+                    keySize = keySize,
                     isAccent = false,
                     onClick = {
                         if (enteredDigits.isNotEmpty()) {
@@ -217,6 +223,7 @@ fun PinPad(
 
 @Composable
 private fun TactileDigitKey(
+    keySize: androidx.compose.ui.unit.Dp,
     label: String,
     enabled: Boolean,
     onClick: () -> Unit
@@ -231,7 +238,7 @@ private fun TactileDigitKey(
 
     Box(
         modifier = Modifier
-            .size(72.dp)
+            .size(keySize)
             .scale(scale)
             .clip(CircleShape)
             .background(
@@ -267,6 +274,7 @@ private fun TactileDigitKey(
 
 @Composable
 private fun TactileIconKey(
+    keySize: androidx.compose.ui.unit.Dp,
     isAccent: Boolean,
     onClick: () -> Unit,
     content: @Composable () -> Unit
@@ -281,7 +289,7 @@ private fun TactileIconKey(
 
     Box(
         modifier = Modifier
-            .size(72.dp)
+            .size(keySize)
             .scale(scale)
             .clip(CircleShape)
             .background(

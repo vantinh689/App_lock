@@ -1,7 +1,9 @@
 package com.kidguard.app.ui.lockoverlay
 
 import android.graphics.drawable.Drawable
-import android.os.Build
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -134,174 +136,196 @@ private fun RealAuthenticationSurface(
         }
     }
 
-    val backdropAlpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.93f else 1.0f
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background.copy(alpha = backdropAlpha))
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .systemBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
+            .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OfflinePrivacyBadge(
-                    text = if (state.shufflePinPad && state.authMethod != AuthMethod.PATTERN) {
-                        "VaultGuard • Shuffle Keypad"
-                    } else {
-                        "VaultGuard Protected"
-                    }
-                )
-                TextButton(onClick = onExitToHome) {
-                    Text(
-                        text = "Exit",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (state.isScreenRecordingDetected) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Surface(
-                    shape = VaultPillShape,
-                    color = semantic.dangerRedContainer
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.VideocamOff,
-                            contentDescription = null,
-                            tint = semantic.dangerRed,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Screen recording detected • Output masked by FLAG_SECURE",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = semantic.onDangerRedContainer
-                        )
-                    }
-                }
-            }
-        }
-
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (iconBitmap != null) {
-                Image(
-                    bitmap = iconBitmap,
-                    contentDescription = state.targetAppLabel,
-                    modifier = Modifier
-                        .size(68.dp)
-                        .clip(VaultCardShape)
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(68.dp)
-                        .clip(VaultCardShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = state.targetAppLabel,
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onBackground,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = when {
-                    state.lockoutRemainingSeconds > 0 ->
-                        "Locked out — try again in ${state.lockoutRemainingSeconds}s"
-                    state.failedAttempts > 0 ->
-                        "Wrong credential (${state.failedAttempts} failed)"
-                    !state.blockedLinkReason.isNullOrBlank() ->
-                        state.blockedLinkReason
-                    state.isAntiTamperIntercept ->
-                        "Anti-Tamper Shield • Verify owner to unlock Settings for 30s"
-                    state.authMethod == AuthMethod.PATTERN ->
-                        "Draw your unlock pattern"
-                    else ->
-                        "Enter your ${state.pinLength}-digit PIN"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (
-                    state.failedAttempts > 0 ||
-                    state.lockoutRemainingSeconds > 0 ||
-                    !state.blockedLinkReason.isNullOrBlank()
-                ) {
-                    semantic.dangerRed
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-            )
-        }
-
-        if (state.authMethod == AuthMethod.PATTERN) {
+        val wide = maxWidth >= 520.dp && maxWidth > maxHeight
+        val compact = maxHeight < 400.dp || maxWidth < 280.dp
+        val header: @Composable () -> Unit = {
             Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.offset { IntOffset(patternShake.value.roundToInt(), 0) }
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                PatternPad(
-                    isError = isPatternError || state.lockoutRemainingSeconds > 0,
-                    enabled = state.lockoutRemainingSeconds <= 0,
-                    onPatternCompleted = { nodes ->
-                        if (nodes.size >= 4) onSubmitPattern(nodes)
-                    }
-                )
-                if (state.showBiometricButton) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    IconButton(
-                        onClick = onRequestBiometric,
-                        modifier = Modifier
-                            .size(58.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Fingerprint,
-                            contentDescription = "Unlock with Biometrics",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(30.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OfflinePrivacyBadge(
+                        text = if (state.shufflePinPad && state.authMethod != AuthMethod.PATTERN) {
+                            "VaultGuard • Shuffle Keypad"
+                        } else {
+                            "VaultGuard Protected"
+                        }
+                    )
+                    TextButton(onClick = onExitToHome) {
+                        Text(
+                            text = "Exit",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
+
+                if (state.isScreenRecordingDetected) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = VaultPillShape,
+                        color = semantic.dangerRedContainer
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.VideocamOff,
+                                contentDescription = null,
+                                tint = semantic.dangerRed,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Screen recording detected • Output masked by FLAG_SECURE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = semantic.onDangerRedContainer
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (iconBitmap != null) {
+                    Image(
+                        bitmap = iconBitmap,
+                        contentDescription = state.targetAppLabel,
+                        modifier = Modifier
+                            .size(68.dp)
+                            .clip(VaultCardShape)
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(68.dp)
+                            .clip(VaultCardShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = state.targetAppLabel,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = when {
+                        state.lockoutRemainingSeconds > 0 ->
+                            "Locked out — try again in ${state.lockoutRemainingSeconds}s"
+                        state.failedAttempts > 0 ->
+                            "Wrong credential (${state.failedAttempts} failed)"
+                        !state.blockedLinkReason.isNullOrBlank() ->
+                            state.blockedLinkReason
+                        state.isAntiTamperIntercept ->
+                            "Anti-Tamper Shield • Verify owner to unlock Settings for 30s"
+                        state.authMethod == AuthMethod.PATTERN ->
+                            "Draw your unlock pattern"
+                        else ->
+                            "Enter your ${state.pinLength}-digit PIN"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (
+                        state.failedAttempts > 0 ||
+                        state.lockoutRemainingSeconds > 0 ||
+                        !state.blockedLinkReason.isNullOrBlank()
+                    ) {
+                        semantic.dangerRed
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+
+        }
+        val controls: @Composable () -> Unit = {
+            if (state.authMethod == AuthMethod.PATTERN) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.offset { IntOffset(patternShake.value.roundToInt(), 0) }
+                ) {
+                    PatternPad(
+                        isError = isPatternError || state.lockoutRemainingSeconds > 0,
+                        enabled = state.lockoutRemainingSeconds <= 0,
+                        onPatternCompleted = { nodes ->
+                            if (nodes.size >= 4) onSubmitPattern(nodes)
+                        }
+                    )
+                    if (state.showBiometricButton) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        IconButton(
+                            onClick = onRequestBiometric,
+                            modifier = Modifier
+                                .size(58.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Fingerprint,
+                                contentDescription = "Unlock with Biometrics",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                    }
+                }
+            } else {
+                PinPad(
+                    compact = compact,
+                    pinLength = state.pinLength,
+                    shuffleDigits = state.shufflePinPad,
+                    showBiometricButton = state.showBiometricButton,
+                    isLockedOut = state.lockoutRemainingSeconds > 0,
+                    errorTriggerToken = state.errorTriggerToken,
+                    resetKey = state.targetPackageName,
+                    onPinCompleted = onSubmitPin,
+                    onBiometricClick = onRequestBiometric
+                )
+            }
+        }
+
+        if (wide) {
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) { header() }
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) { controls() }
             }
         } else {
-            PinPad(
-                pinLength = state.pinLength,
-                shuffleDigits = state.shufflePinPad,
-                showBiometricButton = state.showBiometricButton,
-                isLockedOut = state.lockoutRemainingSeconds > 0,
-                errorTriggerToken = state.errorTriggerToken,
-                resetKey = state.targetPackageName,
-                onPinCompleted = onSubmitPin,
-                onBiometricClick = onRequestBiometric
-            )
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                header()
+                controls()
+            }
         }
-
-        Spacer(modifier = Modifier.height(6.dp))
     }
 }

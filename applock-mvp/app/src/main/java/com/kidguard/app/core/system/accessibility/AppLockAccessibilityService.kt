@@ -6,6 +6,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
+import android.os.Handler
+import android.os.Looper
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
@@ -106,17 +109,43 @@ class AppLockAccessibilityService : AccessibilityService() {
 
     private var isReceiverRegistered = false
 
+    private val windowHandler = Handler(Looper.getMainLooper())
+    private val settledWindowCheck = Runnable {
+        if (stateHolder.isAccessibilityServiceRunning && powerManager.isInteractive &&
+            !keyguardManager.isKeyguardLocked
+        ) {
+            enforceMultiWindowProtectionIfNeeded(reconcileSessions = true)
+        }
+    }
+
+    private fun scheduleWindowCheck() {
+        // Window roots may be unavailable for a few frames during resize or rotation.
+        windowHandler.removeCallbacks(settledWindowCheck)
+        windowHandler.postDelayed(settledWindowCheck, 180L)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!stateHolder.isAccessibilityServiceRunning) return
+        if (powerManager.isInteractive && !keyguardManager.isKeyguardLocked) {
+            enforceMultiWindowProtectionIfNeeded()
+            scheduleWindowCheck()
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         stateHolder.isAccessibilityServiceRunning = true
         refreshInputMethodPackages()
         webAndShortFormBlocker.refreshBrowserPackages()
         registerScreenReceiver()
+        scheduleWindowCheck()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val eventType = event?.eventType ?: return
         if (
+            eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED &&
             eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         ) {
@@ -125,6 +154,13 @@ class AppLockAccessibilityService : AccessibilityService() {
 
         // Never render overlays while the Android OS lockscreen/keyguard is active
         if (!powerManager.isInteractive || keyguardManager.isKeyguardLocked) {
+            return
+        }
+
+        if (eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            // Topology events often have no package, including popup moves and split resizes.
+            enforceMultiWindowProtectionIfNeeded()
+            scheduleWindowCheck()
             return
         }
 
@@ -156,7 +192,7 @@ class AppLockAccessibilityService : AccessibilityService() {
 
             if (nowElapsed - lastMultiWindowContentCheckElapsedMs >= MULTI_WINDOW_CONTENT_THROTTLE_MS) {
                 lastMultiWindowContentCheckElapsedMs = nowElapsed
-                enforceMultiWindowProtectionIfNeeded(onlyWhenMultipleAppWindows = true)
+                enforceMultiWindowProtectionIfNeeded()
             }
             return
         }
@@ -260,7 +296,14 @@ class AppLockAccessibilityService : AccessibilityService() {
             ) {
                 lastObservedAppPackage = packageName
                 val config = stateHolder.getSecurityConfigSnapshot()
-                unlockSessionTracker.onForegroundAppChanged(packageName, config.relockPolicy)
+                val visible = visibleApplicationPackages()
+                unlockSessionTracker.onVisibleAppsChanged(visible + packageName, config.relockPolicy)
+                if (config.isMasterProtectionEnabled && stateHolder.hasConfiguredCredentials()) {
+                    findVisibleUnauthorizedWindow(config, visible)?.let {
+                        overlayLockManager.showLockOverlay(it)
+                        return
+                    }
+                }
                 if (overlayLockManager.isOverlayVisible) {
                     overlayLockManager.dismissOverlay()
                 }
@@ -278,7 +321,8 @@ class AppLockAccessibilityService : AccessibilityService() {
             return
         }
 
-        unlockSessionTracker.onForegroundAppChanged(packageName, config.relockPolicy)
+        val visible = visibleApplicationPackages()
+        unlockSessionTracker.onVisibleAppsChanged(visible + packageName, config.relockPolicy)
 
         val lockedApp = stateHolder.getLockedAppSnapshot(packageName)
         if (lockedApp != null && lockedApp.isLocked) {
@@ -295,10 +339,7 @@ class AppLockAccessibilityService : AccessibilityService() {
 
         // Before dismissing any active overlay (or allowing an unlocked Split-Screen half to stay open),
         // inspect all visible TYPE_APPLICATION windows via `getWindows()`!
-        val multiWindowLockedApp = findVisibleUnauthorizedWindow(
-            config = config,
-            onlyWhenMultipleAppWindows = false
-        )
+        val multiWindowLockedApp = findVisibleUnauthorizedWindow(config, visible)
         if (multiWindowLockedApp != null) {
             overlayLockManager.showLockOverlay(multiWindowLockedApp)
             return
@@ -310,6 +351,12 @@ class AppLockAccessibilityService : AccessibilityService() {
         }
 
         if (overlayLockManager.isOverlayVisible) {
+            // A rotation may briefly remove every root. A missing root is not evidence
+            // that the protected task has closed.
+            if (visible.isEmpty()) {
+                scheduleWindowCheck()
+                return
+            }
             // Do not dismiss a Web-Link block overlay while the user is still inside the same browser
             val isLockingWebInThisPkg = overlayLockManager.activeOverlayPackage == packageName
             if (!isLockingWebInThisPkg) {
@@ -387,38 +434,23 @@ class AppLockAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun enforceMultiWindowProtectionIfNeeded(onlyWhenMultipleAppWindows: Boolean = false) {
+    private fun enforceMultiWindowProtectionIfNeeded(reconcileSessions: Boolean = false) {
         val config = stateHolder.getSecurityConfigSnapshot()
-        if (!config.isMasterProtectionEnabled || !stateHolder.hasConfiguredCredentials()) {
-            return
-        }
-        val lockedVisibleApp = findVisibleUnauthorizedWindow(
-            config = config,
-            onlyWhenMultipleAppWindows = onlyWhenMultipleAppWindows
-        )
-        if (lockedVisibleApp != null) {
-            overlayLockManager.showLockOverlay(lockedVisibleApp)
-        }
+        if (!config.isMasterProtectionEnabled || !stateHolder.hasConfiguredCredentials()) return
+        // Keep the current credential prompt stable while the window order changes.
+        if (overlayLockManager.isOverlayVisible) return
+        val visible = visibleApplicationPackages()
+        if (reconcileSessions) unlockSessionTracker.onVisibleAppsChanged(visible, config.relockPolicy)
+        findVisibleUnauthorizedWindow(config, visible)?.let { overlayLockManager.showLockOverlay(it) }
     }
 
-    /**
-     * Inspects all active `TYPE_APPLICATION` interactive windows via [getWindows]
-     * (`flagRetrieveInteractiveWindows`) to catch locked apps visible in Split-Screen or Freeform Pop-up mode.
-     */
-    private fun findVisibleUnauthorizedWindow(
-        config: SecurityConfig,
-        onlyWhenMultipleAppWindows: Boolean
-    ): LockedApp? {
-        val activeWindows = runCatching { windows }.getOrNull() ?: return null
-        if (activeWindows.isEmpty()) return null
-
+    private fun visibleApplicationPackages(): Set<String> {
+        val activeWindows = runCatching { windows }.getOrNull() ?: return emptySet()
         val visibleAppPackages = LinkedHashSet<String>(4)
-        var appWindowCount = 0
 
         try {
             for (window in activeWindows) {
                 if (window.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
-                    appWindowCount++
                     val root = runCatching { window.root }.getOrNull()
                     try {
                         val pkg = root?.packageName?.toString()
@@ -442,10 +474,13 @@ class AppLockAccessibilityService : AccessibilityService() {
             }
         }
 
-        if (onlyWhenMultipleAppWindows && appWindowCount < 2) {
-            return null
-        }
+        return visibleAppPackages
+    }
 
+    private fun findVisibleUnauthorizedWindow(
+        config: SecurityConfig,
+        visibleAppPackages: Set<String>
+    ): LockedApp? {
         return MultiWindowAndRecentsGuard.findUnauthorizedLockedWindow(
             visibleApplicationPackages = visibleAppPackages,
             ownPackageName = applicationContext.packageName,
@@ -509,6 +544,7 @@ class AppLockAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: Intent?): Boolean {
+        windowHandler.removeCallbacks(settledWindowCheck)
         stateHolder.isAccessibilityServiceRunning = false
         overlayLockManager.dismissOverlay()
         unregisterScreenReceiver()
@@ -516,6 +552,7 @@ class AppLockAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        windowHandler.removeCallbacks(settledWindowCheck)
         stateHolder.isAccessibilityServiceRunning = false
         overlayLockManager.dismissOverlay()
         unregisterScreenReceiver()

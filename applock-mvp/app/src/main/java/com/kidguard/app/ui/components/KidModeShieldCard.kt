@@ -49,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import com.kidguard.app.core.security.HarmfulWebCatalog
 import com.kidguard.app.domain.model.SecurityConfig
 import com.kidguard.app.ui.theme.VaultCardShape
 import com.kidguard.app.ui.theme.VaultDialogShape
@@ -150,7 +149,7 @@ fun KidModeShieldCard(
                                 }
                             ) {
                                 Text(
-                                    text = if (isActive) "ACTIVE" else "1-TAP SAFE",
+                                    text = if (isActive) "ON" else "OFF",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (isActive) {
                                         semantic.onProtectedGreenContainer
@@ -163,10 +162,11 @@ fun KidModeShieldCard(
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = if (isActive) {
-                                "${lockedAppLabels.size} apps (incl. TikTok) & ${activeWebRules.size}+ web links locked"
-                            } else {
-                                "Instantly lock TikTok, harmful sites, Shorts/Reels, Play Store & games"
+                            text = when {
+                                !isActive -> "Temporarily restrict apps and websites without changing saved locks."
+                                !config.isMasterProtectionEnabled -> "Protection is paused. Resume it on the dashboard."
+                                lockedAppLabels.isEmpty() && activeWebRules.isEmpty() -> "No matching apps or web rules. Check the options below."
+                                else -> "${lockedAppLabels.size} apps selected • ${activeWebRules.size} web rules"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -305,7 +305,7 @@ fun KidModeShieldCard(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "View Locked Apps (${lockedAppLabels.size}) & Web Links (${activeWebRules.size}+)",
+                            text = "Review Kid Mode rules",
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
@@ -323,18 +323,12 @@ private fun KidModeLockedSummaryDialog(
     onDismiss: () -> Unit
 ) {
     val semantic = VaultThemeExtras.semanticColors
-    val displayWebRules = if (activeWebRules.isNotEmpty()) {
-        activeWebRules
-    } else {
-        (HarmfulWebCatalog.SHORT_VIDEO_WEB_RULES + HarmfulWebCatalog.HARMFUL_AND_SIDELOAD_DOMAINS).sorted()
-    }
-
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = VaultDialogShape,
         title = {
             Text(
-                text = "What Kid Mode Locks",
+                text = "Kid Mode rules",
                 style = MaterialTheme.typography.titleLarge
             )
         },
@@ -355,7 +349,7 @@ private fun KidModeLockedSummaryDialog(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Locked Apps, Stores & Games (${lockedAppLabels.size})",
+                        text = "Selected apps, stores and games (${lockedAppLabels.size})",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -394,7 +388,7 @@ private fun KidModeLockedSummaryDialog(
                 }
                 Text(
                     text = if (config.kidModeBlockShortVideos) {
-                        "• YouTube Shorts player & tab (in-app + youtube.com/shorts)\n• Facebook Reels viewer & tab (in-app + facebook.com/reel)\n• TikTok, Likee, SnackVideo & Instagram Reels web"
+                        "• YouTube Shorts player & tab (in-app + youtube.com/shorts)\n• Facebook Reels viewer & tab (in-app + facebook.com/reel)\n• Kwai, Likee, SnackVideo and Instagram Reels links"
                     } else {
                         "Short-video shield is currently disabled in Kid Mode."
                     },
@@ -414,7 +408,7 @@ private fun KidModeLockedSummaryDialog(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Blocked Web Domains & Links (${displayWebRules.size}+)",
+                        text = "Web rules (${activeWebRules.size})",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -429,7 +423,7 @@ private fun KidModeLockedSummaryDialog(
                 }
 
                 Text(
-                    text = displayWebRules.joinToString(separator = ", "),
+                    text = activeWebRules.joinToString().ifEmpty { "No Kid Mode web rules selected." },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -75,9 +75,15 @@ class UnlockSessionTracker constructor(
      * Invoked when the user transitions to a new non-transient foreground package [newPackageName].
      */
     fun onForegroundAppChanged(newPackageName: String, policy: RelockPolicy) {
+        onVisibleAppsChanged(setOf(newPackageName), policy)
+    }
+
+    // Focus can move between panes without either app leaving the screen.
+    fun onVisibleAppsChanged(visiblePackages: Set<String>, policy: RelockPolicy) {
+        if (visiblePackages.isEmpty()) return
         val now = elapsedRealtimeProvider()
         for ((key, record) in sessions.entries) {
-            if (record.hostPackageName != newPackageName) {
+            if (record.hostPackageName !in visiblePackages) {
                 when (policy) {
                     RelockPolicy.IMMEDIATELY -> {
                         if (record.backgroundedAtElapsedMs == null) {

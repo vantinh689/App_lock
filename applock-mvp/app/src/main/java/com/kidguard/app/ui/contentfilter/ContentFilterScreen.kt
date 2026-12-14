@@ -137,6 +137,16 @@ fun ContentFilterScreen(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
 
+                        val kidModeBlocksFeeds = state.securityConfig.kidModeEnabled &&
+                            state.securityConfig.kidModeBlockShortVideos
+                        if (kidModeBlocksFeeds) {
+                            Text(
+                                text = "Kid Mode includes Shorts and Reels. These switches control what stays blocked after Kid Mode ends.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
                         ShortFormToggleRow(
                             icon = Icons.Outlined.OndemandVideo,
                             title = "Block YouTube Shorts",
@@ -296,7 +306,7 @@ fun ContentFilterScreen(
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(
-                                text = "Active Kid Mode Built-in Web Rules (${state.kidModeWebRules.size}+)",
+                                text = "Kid Mode web rules (${state.kidModeWebRules.size})",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = VaultThemeExtras.semanticColors.protectedGreen
                             )

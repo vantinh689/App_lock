@@ -7,6 +7,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class KidModePolicyTest {
+    @Test fun webSummaryShowsOnlySelectedRules() {
+        val none = on.copy(kidModeBlockTikTok = false, kidModeBlockShortVideos = false, kidModeBlockHarmfulWeb = false)
+        assertTrue(off.kidModeWebRules().isEmpty())
+        assertTrue(none.kidModeWebRules().isEmpty())
+        assertFalse("tiktok.com" in none.copy(kidModeBlockShortVideos = true).kidModeWebRules())
+        assertTrue("tiktok.com" in none.copy(kidModeBlockTikTok = true).kidModeWebRules())
+    }
+
+
     private val on = SecurityConfig(kidModeEnabled = true)
     private val off = on.copy(kidModeEnabled = false)
 

@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -102,7 +103,7 @@ fun DashboardScreen(
                 onPrepareExternalNavigation()
                 runCatching { context.startActivity(viewModel.buildOverlayIntent()) }
             }
-            HealthIssueType.MISSING_ACCESSIBILITY -> {
+            HealthIssueType.SERVICE_DISCONNECTED, HealthIssueType.MISSING_ACCESSIBILITY -> {
                 viewModel.onFixAccessibilityClicked { intent ->
                     onPrepareExternalNavigation()
                     runCatching { context.startActivity(intent) }
@@ -223,6 +224,26 @@ fun DashboardScreen(
                     }
                 }
 
+                if (state.suggestedItems.isEmpty() && state.otherItems.isEmpty()) {
+                    item(key = "empty_results") {
+                        Column(
+                            Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            val message = when {
+                                state.searchQuery.isNotBlank() -> "No apps match this search."
+                                state.selectedFilter == DashboardFilter.LOCKED -> "No apps selected. Choose an app to lock."
+                                state.selectedFilter == DashboardFilter.ALL -> "No installed apps found."
+                                else -> "No apps in this category."
+                            }
+                            Text(message, style = MaterialTheme.typography.bodyMedium)
+                            if (state.selectedFilter != DashboardFilter.ALL || state.searchQuery.isNotEmpty()) {
+                                TextButton(onClick = viewModel::resetAppFilters) { Text("Show all apps") }
+                            }
+                        }
+                    }
+                }
+
                 if (state.suggestedItems.isNotEmpty()) {
                     item(key = "header_suggested") {
                         SectionTitle(
@@ -247,7 +268,7 @@ fun DashboardScreen(
                 if (state.otherItems.isNotEmpty()) {
                     item(key = "header_all_apps") {
                         SectionTitle(
-                            title = if (state.suggestedItems.isNotEmpty()) "All Installed Apps" else "Matching Apps",
+                            title = if (state.suggestedItems.isNotEmpty()) "Other installed apps" else "Matching apps",
                             subtitle = "${state.otherItems.size} apps"
                         )
                     }
@@ -396,7 +417,7 @@ private fun AppLockRowCard(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        maxLines = 1,
+                        maxLines = if (item.lockedByKidMode) 2 else 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -458,6 +479,9 @@ private fun AppLockRowCard(
 }
 
 private fun categorySubtitle(item: DashboardAppItem): String {
+    if (item.lockedByKidMode) {
+        return if (item.manuallyLocked) "Stays locked after Kid Mode" else "Locked only during Kid Mode"
+    }
     if (item.isCriticalAntiBypass) return "Anti-Bypass System Protection"
     return when (item.category) {
         AppCategory.SYSTEM_CRITICAL -> "System Protection"

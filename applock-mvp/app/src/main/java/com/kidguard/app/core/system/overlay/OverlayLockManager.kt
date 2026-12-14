@@ -413,6 +413,9 @@ class OverlayLockManager @Inject constructor(
         }
         appScope.launch(mainDispatcher) {
             val matched = verifyUnlockCredentialUseCase.verifyPin(pinChars)
+            if (activeOverlayPackage != current.targetPackageName ||
+                uiStateFlow.value?.customUnlockSessionKey != current.customUnlockSessionKey
+            ) return@launch
             if (matched) {
                 onAuthenticationSucceeded(current.targetPackageName)
             } else {
@@ -425,6 +428,9 @@ class OverlayLockManager @Inject constructor(
         if (currentLockoutRemainingSeconds() > 0) return
         appScope.launch(mainDispatcher) {
             val matched = verifyUnlockCredentialUseCase.verifyPattern(nodes)
+            if (activeOverlayPackage != current.targetPackageName ||
+                uiStateFlow.value?.customUnlockSessionKey != current.customUnlockSessionKey
+            ) return@launch
             if (matched) {
                 onAuthenticationSucceeded(current.targetPackageName)
             } else {

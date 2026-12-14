@@ -7,10 +7,12 @@ import android.provider.Settings
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.kidguard.app.core.security.HarmfulWebCatalog
+import com.kidguard.app.core.system.kidModeWebRules
 import com.kidguard.app.core.system.kidModeCategory
 import com.kidguard.app.core.system.accessibility.AccessibilityPermissionNavigator
 import com.kidguard.app.core.system.accessibility.AccessibilityServiceStatusHelper
+import com.kidguard.app.core.system.accessibility.LockEngineStateHolder
+import com.kidguard.app.core.system.accessibility.UnlockSessionTracker
 import com.kidguard.app.core.system.apps.InstalledAppInfo
 import com.kidguard.app.core.system.apps.InstalledAppsScanner
 import com.kidguard.app.core.system.oem.OemBatteryHelper
@@ -47,7 +49,23 @@ enum class HealthIssueType {
     MASTER_PAUSED,
     MISSING_OVERLAY,
     MISSING_ACCESSIBILITY,
+    SERVICE_DISCONNECTED,
     OEM_BATTERY_OPTIMIZED
+}
+
+internal fun protectionIssue(
+    enabled: Boolean,
+    overlayGranted: Boolean,
+    accessibilityEnabled: Boolean,
+    connected: Boolean,
+    batteryExempt: Boolean
+): HealthIssueType = when {
+    !enabled -> HealthIssueType.MASTER_PAUSED
+    !overlayGranted -> HealthIssueType.MISSING_OVERLAY
+    !accessibilityEnabled -> HealthIssueType.MISSING_ACCESSIBILITY
+    !connected -> HealthIssueType.SERVICE_DISCONNECTED
+    !batteryExempt -> HealthIssueType.OEM_BATTERY_OPTIMIZED
+    else -> HealthIssueType.NONE
 }
 
 data class DashboardAppItem(
@@ -57,6 +75,7 @@ data class DashboardAppItem(
     val isSuggestedSensitive: Boolean,
     val isCriticalAntiBypass: Boolean,
     val isLocked: Boolean,
+    val manuallyLocked: Boolean,
     val lockedByKidMode: Boolean = false,
     val fakeCrashEnabled: Boolean
 )
@@ -66,7 +85,7 @@ data class DashboardUiState(
     val searchQuery: String = "",
     val selectedFilter: DashboardFilter = DashboardFilter.ALL,
     val healthIssue: HealthIssueType = HealthIssueType.NONE,
-    val statusHeadline: String = "Shield Active & Healthy",
+    val statusHeadline: String = "App locking is connected",
     val statusSubtitle: String = "100% Offline • Zero-Delay Protection",
     val statusActionLabel: String? = null,
     val showAccessibilityDisclosureModal: Boolean = false,
@@ -82,6 +101,8 @@ data class DashboardUiState(
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
+    lockEngine: LockEngineStateHolder,
+    private val unlockSessionTracker: UnlockSessionTracker,
     private val installedAppsScanner: InstalledAppsScanner,
     private val lockedAppsRepository: LockedAppsRepository,
     private val settingsRepository: SettingsRepository,
@@ -108,9 +129,10 @@ class DashboardViewModel @Inject constructor(
     val uiState: StateFlow<DashboardUiState> = combine(
         controlsFlow,
         lockedAppsRepository.allTrackedAppsFlow,
-        settingsRepository.securityConfigFlow
-    ) { controls, trackedApps, securityConfig ->
-        buildDashboardState(controls, trackedApps, securityConfig)
+        settingsRepository.securityConfigFlow,
+        lockEngine.accessibilityConnected
+    ) { controls, trackedApps, securityConfig, connected ->
+        buildDashboardState(controls, trackedApps, securityConfig, connected)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -152,8 +174,14 @@ class DashboardViewModel @Inject constructor(
         controlsFlow.update { it.copy(filter = filter) }
     }
 
+    fun resetAppFilters() {
+        controlsFlow.update { it.copy(searchQuery = "", filter = DashboardFilter.ALL) }
+    }
+
     fun toggleAppLock(item: DashboardAppItem, shouldLock: Boolean) {
         viewModelScope.launch {
+            // A saved timeout or screen-off session must not outlive a manual lock change.
+            unlockSessionTracker.revokePackageSession(item.packageName)
             lockedAppsRepository.setAppLockState(
                 packageName = item.packageName,
                 appLabel = item.appLabel,
@@ -252,7 +280,8 @@ class DashboardViewModel @Inject constructor(
     private fun buildDashboardState(
         controls: LocalViewControls,
         trackedApps: List<LockedApp>,
-        config: SecurityConfig
+        config: SecurityConfig,
+        connected: Boolean
     ): DashboardUiState {
         val trackedMap = trackedApps.associateBy { it.packageName }
         val merged = controls.installedApps.map { app ->
@@ -265,6 +294,7 @@ class DashboardViewModel @Inject constructor(
                 isSuggestedSensitive = app.isSuggestedSensitive,
                 isCriticalAntiBypass = app.isAutoSuggestedCritical,
                 isLocked = (record?.isLocked ?: false) || enforcedByKidMode,
+                manuallyLocked = record?.isLocked == true,
                 lockedByKidMode = enforcedByKidMode,
                 fakeCrashEnabled = record?.fakeCrashEnabled ?: false
             )
@@ -273,17 +303,7 @@ class DashboardViewModel @Inject constructor(
         val lockedTotal = merged.count { it.isLocked }
         val gamesTotal = merged.count { it.category == AppCategory.GAMES }
         val kidModeAppLabels = merged.filter { it.lockedByKidMode }.map { it.appLabel }
-        val kidModeWebRules = buildList {
-            if (config.kidModeEnabled && config.kidModeBlockTikTok) {
-                addAll(HarmfulWebCatalog.TIKTOK_WEB_RULES.sorted())
-            }
-            if (config.kidModeEnabled && config.kidModeBlockShortVideos) {
-                addAll(HarmfulWebCatalog.SHORT_VIDEO_WEB_RULES.sorted())
-            }
-            if (config.kidModeEnabled && config.kidModeBlockHarmfulWeb) {
-                addAll(HarmfulWebCatalog.HARMFUL_AND_SIDELOAD_DOMAINS.sorted())
-            }
-        }.distinct()
+        val kidModeWebRules = config.kidModeWebRules()
         val trimmedQuery = controls.searchQuery.trim()
 
         val filtered = merged.filter { item ->
@@ -310,13 +330,10 @@ class DashboardViewModel @Inject constructor(
             emptyList<DashboardAppItem>() to filtered
         }
 
-        val issue = when {
-            !config.isMasterProtectionEnabled -> HealthIssueType.MASTER_PAUSED
-            !controls.isOverlayGranted -> HealthIssueType.MISSING_OVERLAY
-            !controls.isAccessibilityEnabled -> HealthIssueType.MISSING_ACCESSIBILITY
-            !controls.isBatteryIgnored -> HealthIssueType.OEM_BATTERY_OPTIMIZED
-            else -> HealthIssueType.NONE
-        }
+        val issue = protectionIssue(
+            config.isMasterProtectionEnabled, controls.isOverlayGranted,
+            controls.isAccessibilityEnabled, connected, controls.isBatteryIgnored
+        )
 
         val relockText = when (config.relockPolicy) {
             RelockPolicy.IMMEDIATELY -> "Instant Re-lock"
@@ -338,20 +355,26 @@ class DashboardViewModel @Inject constructor(
             )
 
             HealthIssueType.MISSING_ACCESSIBILITY -> Triple(
-                "Zero-Delay Lock Engine Disabled",
-                "Enable the VaultGuard Accessibility Engine to detect app launches instantly.",
+                "App locking needs Accessibility",
+                "Turn on VaultGuard in Accessibility settings to detect app launches.",
                 "Enable Lock Engine"
+            )
+
+            HealthIssueType.SERVICE_DISCONNECTED -> Triple(
+                "App locking is disconnected",
+                "If this persists, turn VaultGuard off and back on in Accessibility settings.",
+                "Open Accessibility settings"
             )
 
             HealthIssueType.OEM_BATTERY_OPTIMIZED -> Triple(
                 "${controls.oemVendorLabel} Battery Guard Recommended",
-                "Disable battery optimization so the OS never suspends app locking.",
+                "Allow background activity to reduce interruptions to app locking.",
                 "Fix Battery Optimization"
             )
 
             HealthIssueType.NONE -> Triple(
-                "Shield Active & Healthy",
-                "$lockedTotal apps locked • $relockText • 100% Offline",
+                "App locking is connected",
+                "$lockedTotal apps selected • $relockText",
                 null
             )
         }
