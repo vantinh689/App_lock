@@ -14,6 +14,7 @@ data class SecurityConfig(
     val blockYoutubeShorts: Boolean = false,
     val blockFacebookReels: Boolean = false,
     val kidModeEnabled: Boolean = false,
+    val kidModeBlockTikTok: Boolean = true,
     val kidModeBlockHarmfulWeb: Boolean = true,
     val kidModeBlockShortVideos: Boolean = true,
     val kidModeBlockAppInstalls: Boolean = true,

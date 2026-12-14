@@ -88,7 +88,7 @@ class WebAndShortFormBlocker @Inject constructor(
         if (inspectYoutube || inspectFacebook) return true
 
         val kidWebFiltering = config.kidModeEnabled &&
-            (config.kidModeBlockHarmfulWeb || config.kidModeBlockShortVideos)
+            (config.kidModeBlockHarmfulWeb || config.kidModeBlockShortVideos || config.kidModeBlockTikTok)
         if (hasBlockedWebRules || kidWebFiltering) {
             // Inspect browsers AND apps capable of hosting Chrome Custom Tabs / WebViews
             return packageName != context.packageName
@@ -121,7 +121,7 @@ class WebAndShortFormBlocker @Inject constructor(
         val checkFacebook = (config.blockFacebookReels || (config.kidModeEnabled && config.kidModeBlockShortVideos)) &&
             packageName in FACEBOOK_PACKAGES
         val kidWebFiltering = config.kidModeEnabled &&
-            (config.kidModeBlockHarmfulWeb || config.kidModeBlockShortVideos)
+            (config.kidModeBlockHarmfulWeb || config.kidModeBlockShortVideos || config.kidModeBlockTikTok)
         val checkWeb = effectiveBlockedWebRules.isNotEmpty() || kidWebFiltering
 
         if (!checkYoutube && !checkFacebook && !checkWeb) return null
@@ -161,7 +161,8 @@ class WebAndShortFormBlocker @Inject constructor(
                         HarmfulWebCatalog.findMatchedHarmfulRule(
                             rawUrlOrText = detectedUrl,
                             includeHarmfulFilter = config.kidModeBlockHarmfulWeb,
-                            includeShortVideoWebFeeds = config.kidModeBlockShortVideos
+                            includeShortVideoWebFeeds = config.kidModeBlockShortVideos,
+                            includeTikTokWebFeeds = config.kidModeBlockTikTok
                         )
                     } else {
                         null

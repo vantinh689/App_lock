@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.ChildCare
 import androidx.compose.material.icons.outlined.InstallMobile
+import androidx.compose.material.icons.outlined.MusicVideo
 import androidx.compose.material.icons.outlined.OndemandVideo
 import androidx.compose.material.icons.outlined.PublicOff
 import androidx.compose.material.icons.outlined.SportsEsports
@@ -64,6 +65,7 @@ fun KidModeShieldCard(
     activeWebRules: List<String> = emptyList(),
     onToggleKidMode: (Boolean) -> Unit,
     onUpdateSubOptions: (
+        blockTikTok: Boolean,
         blockHarmfulWeb: Boolean,
         blockShortVideos: Boolean,
         blockAppInstalls: Boolean,
@@ -162,9 +164,9 @@ fun KidModeShieldCard(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = if (isActive) {
-                                "${lockedAppLabels.size} apps & ${activeWebRules.size}+ web links locked • Shorts/Reels off"
+                                "${lockedAppLabels.size} apps (incl. TikTok) & ${activeWebRules.size}+ web links locked"
                             } else {
-                                "Instantly lock harmful websites, Shorts/Reels, Play Store & games"
+                                "Instantly lock TikTok, harmful sites, Shorts/Reels, Play Store & games"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -185,9 +187,31 @@ fun KidModeShieldCard(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         FilterChip(
+                            selected = config.kidModeBlockTikTok,
+                            onClick = {
+                                onUpdateSubOptions(
+                                    !config.kidModeBlockTikTok,
+                                    config.kidModeBlockHarmfulWeb,
+                                    config.kidModeBlockShortVideos,
+                                    config.kidModeBlockAppInstalls,
+                                    config.kidModeLockGames
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.MusicVideo,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text("Block TikTok") }
+                        )
+
+                        FilterChip(
                             selected = config.kidModeBlockHarmfulWeb,
                             onClick = {
                                 onUpdateSubOptions(
+                                    config.kidModeBlockTikTok,
                                     !config.kidModeBlockHarmfulWeb,
                                     config.kidModeBlockShortVideos,
                                     config.kidModeBlockAppInstalls,
@@ -208,6 +232,7 @@ fun KidModeShieldCard(
                             selected = config.kidModeBlockShortVideos,
                             onClick = {
                                 onUpdateSubOptions(
+                                    config.kidModeBlockTikTok,
                                     config.kidModeBlockHarmfulWeb,
                                     !config.kidModeBlockShortVideos,
                                     config.kidModeBlockAppInstalls,
@@ -228,6 +253,7 @@ fun KidModeShieldCard(
                             selected = config.kidModeBlockAppInstalls,
                             onClick = {
                                 onUpdateSubOptions(
+                                    config.kidModeBlockTikTok,
                                     config.kidModeBlockHarmfulWeb,
                                     config.kidModeBlockShortVideos,
                                     !config.kidModeBlockAppInstalls,
@@ -248,6 +274,7 @@ fun KidModeShieldCard(
                             selected = config.kidModeLockGames,
                             onClick = {
                                 onUpdateSubOptions(
+                                    config.kidModeBlockTikTok,
                                     config.kidModeBlockHarmfulWeb,
                                     config.kidModeBlockShortVideos,
                                     config.kidModeBlockAppInstalls,

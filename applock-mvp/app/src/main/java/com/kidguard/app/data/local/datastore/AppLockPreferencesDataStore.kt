@@ -48,6 +48,7 @@ class AppLockPreferencesDataStore @Inject constructor(
                 blockYoutubeShorts = prefs[Keys.BLOCK_YOUTUBE_SHORTS] ?: false,
                 blockFacebookReels = prefs[Keys.BLOCK_FACEBOOK_REELS] ?: false,
                 kidModeEnabled = prefs[Keys.KID_MODE_ENABLED] ?: false,
+                kidModeBlockTikTok = prefs[Keys.KID_MODE_BLOCK_TIKTOK] ?: true,
                 kidModeBlockHarmfulWeb = prefs[Keys.KID_MODE_BLOCK_HARMFUL_WEB] ?: true,
                 kidModeBlockShortVideos = prefs[Keys.KID_MODE_BLOCK_SHORT_VIDEOS] ?: true,
                 kidModeBlockAppInstalls = prefs[Keys.KID_MODE_BLOCK_APP_INSTALLS] ?: true,
@@ -106,6 +107,7 @@ class AppLockPreferencesDataStore @Inject constructor(
 
     suspend fun setKidModeConfig(
         enabled: Boolean,
+        blockTikTok: Boolean,
         blockHarmfulWeb: Boolean,
         blockShortVideos: Boolean,
         blockAppInstalls: Boolean,
@@ -113,6 +115,7 @@ class AppLockPreferencesDataStore @Inject constructor(
     ) {
         dataStore.edit {
             it[Keys.KID_MODE_ENABLED] = enabled
+            it[Keys.KID_MODE_BLOCK_TIKTOK] = blockTikTok
             it[Keys.KID_MODE_BLOCK_HARMFUL_WEB] = blockHarmfulWeb
             it[Keys.KID_MODE_BLOCK_SHORT_VIDEOS] = blockShortVideos
             it[Keys.KID_MODE_BLOCK_APP_INSTALLS] = blockAppInstalls
@@ -145,6 +148,7 @@ class AppLockPreferencesDataStore @Inject constructor(
         val BLOCK_YOUTUBE_SHORTS = booleanPreferencesKey("block_youtube_shorts")
         val BLOCK_FACEBOOK_REELS = booleanPreferencesKey("block_facebook_reels")
         val KID_MODE_ENABLED = booleanPreferencesKey("kid_mode_enabled")
+        val KID_MODE_BLOCK_TIKTOK = booleanPreferencesKey("kid_mode_block_tiktok")
         val KID_MODE_BLOCK_HARMFUL_WEB = booleanPreferencesKey("kid_mode_block_harmful_web")
         val KID_MODE_BLOCK_SHORT_VIDEOS = booleanPreferencesKey("kid_mode_block_short_videos")
         val KID_MODE_BLOCK_APP_INSTALLS = booleanPreferencesKey("kid_mode_block_app_installs")

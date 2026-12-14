@@ -3,13 +3,12 @@ package com.kidguard.app.ui.contentfilter
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kidguard.app.core.security.HarmfulWebCatalog
-import com.kidguard.app.core.system.SystemProtectionPackages
+import com.kidguard.app.core.system.kidModeCategory
 import com.kidguard.app.core.system.apps.InstalledAppsScanner
 import com.kidguard.app.domain.model.AppCategory
 import com.kidguard.app.domain.model.BlockedLink
 import com.kidguard.app.domain.model.SecurityConfig
 import com.kidguard.app.domain.repository.BlockedLinksRepository
-import com.kidguard.app.domain.repository.LockedAppsRepository
 import com.kidguard.app.domain.repository.SettingsRepository
 import com.kidguard.app.domain.usecase.ToggleKidModeUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -38,7 +37,6 @@ data class ContentFilterUiState(
 class ContentFilterViewModel @Inject constructor(
     private val blockedLinksRepository: BlockedLinksRepository,
     private val settingsRepository: SettingsRepository,
-    private val lockedAppsRepository: LockedAppsRepository,
     private val toggleKidModeUseCase: ToggleKidModeUseCase,
     private val installedAppsScanner: InstalledAppsScanner
 ) : ViewModel() {
@@ -54,37 +52,33 @@ class ContentFilterViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            val installed = installedAppsScanner.getInstalledApps()
-            val gamesCount = installed.count { it.category == AppCategory.GAMES }
-            draftFlow.update { it.copy(gamesCount = gamesCount, installedApps = installed) }
+            installedAppsScanner.installedApps.collect { apps ->
+                val installed = apps.values.toList()
+                val gamesCount = installed.count { it.category == AppCategory.GAMES }
+                draftFlow.update { it.copy(gamesCount = gamesCount, installedApps = installed) }
+            }
         }
     }
 
     val uiState: StateFlow<ContentFilterUiState> = combine(
         settingsRepository.securityConfigFlow,
         blockedLinksRepository.allBlockedLinksFlow,
-        lockedAppsRepository.allTrackedAppsFlow,
         draftFlow
-    ) { config, links, trackedApps, draft ->
-        val kidModeAppLabels = if (!config.kidModeEnabled) {
-            emptyList()
-        } else {
-            val trackedLocked = trackedApps.filter { it.isLocked }.associateBy { it.packageName }
-            draft.installedApps.filter { app ->
-                (config.kidModeBlockAppInstalls && app.packageName in SystemProtectionPackages.KID_MODE_INSTALL_BLOCKERS) ||
-                    (config.kidModeBlockShortVideos && app.packageName in SystemProtectionPackages.SHORT_VIDEO_APPS) ||
-                    (config.kidModeLockGames && app.category == AppCategory.GAMES) ||
-                    (app.packageName in trackedLocked && (app.category == AppCategory.GAMES || app.packageName in SystemProtectionPackages.KID_MODE_INSTALL_BLOCKERS))
-            }.map { it.appLabel }
-        }
+    ) { config, links, draft ->
+        val kidModeAppLabels = draft.installedApps.filter { app ->
+            config.kidModeCategory(app.packageName, app.category) != null
+        }.map { it.appLabel }
         val kidModeWebRules = buildList {
+            if (config.kidModeEnabled && config.kidModeBlockTikTok) {
+                addAll(HarmfulWebCatalog.TIKTOK_WEB_RULES.sorted())
+            }
             if (config.kidModeEnabled && config.kidModeBlockShortVideos) {
                 addAll(HarmfulWebCatalog.SHORT_VIDEO_WEB_RULES.sorted())
             }
             if (config.kidModeEnabled && config.kidModeBlockHarmfulWeb) {
                 addAll(HarmfulWebCatalog.HARMFUL_AND_SIDELOAD_DOMAINS.sorted())
             }
-        }
+        }.distinct()
         ContentFilterUiState(
             securityConfig = config,
             detectedGamesCount = draft.gamesCount,
@@ -166,6 +160,7 @@ class ContentFilterViewModel @Inject constructor(
     }
 
     fun updateKidModeSubOptions(
+        blockTikTok: Boolean,
         blockHarmfulWeb: Boolean,
         blockShortVideos: Boolean,
         blockAppInstalls: Boolean,
@@ -173,6 +168,7 @@ class ContentFilterViewModel @Inject constructor(
     ) {
         viewModelScope.launch {
             toggleKidModeUseCase.updateSubOptions(
+                blockTikTok = blockTikTok,
                 blockHarmfulWeb = blockHarmfulWeb,
                 blockShortVideos = blockShortVideos,
                 blockAppInstalls = blockAppInstalls,

@@ -1,10 +1,38 @@
 package com.kidguard.app.core.security
 
+import com.kidguard.app.core.system.SystemProtectionPackages
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HarmfulWebCatalogTest {
+
+    @Test
+    fun `detects all TikTok package variants and blocks TikTok web links independently`() {
+        assertTrue(SystemProtectionPackages.isTikTokPackage("com.zhiliaoapp.musically"))
+        assertTrue(SystemProtectionPackages.isTikTokPackage("com.zhiliaoapp.musically.go"))
+        assertTrue(SystemProtectionPackages.isTikTokPackage("com.ss.android.ugc.trill"))
+        assertFalse(SystemProtectionPackages.isTikTokPackage("com.whatsapp"))
+
+        assertNotNull(
+            HarmfulWebCatalog.findMatchedHarmfulRule(
+                rawUrlOrText = "https://vt.tiktok.com/ZSN999",
+                includeHarmfulFilter = false,
+                includeShortVideoWebFeeds = false,
+                includeTikTokWebFeeds = true
+            )
+        )
+        assertNotNull(
+            HarmfulWebCatalog.findMatchedHarmfulRule(
+                rawUrlOrText = "https://www.tiktokv.com/share/video/123",
+                includeHarmfulFilter = false,
+                includeShortVideoWebFeeds = false,
+                includeTikTokWebFeeds = true
+            )
+        )
+    }
 
     @Test
     fun `blocks explicit domains, gambling, sideload apk portals, and short video feeds in Kid Mode`() {

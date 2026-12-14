@@ -49,12 +49,14 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun setKidModeConfig(
         enabled: Boolean,
+        blockTikTok: Boolean,
         blockHarmfulWeb: Boolean,
         blockShortVideos: Boolean,
         blockAppInstalls: Boolean,
         lockGames: Boolean
     ) = preferencesDataStore.setKidModeConfig(
         enabled = enabled,
+        blockTikTok = blockTikTok,
         blockHarmfulWeb = blockHarmfulWeb,
         blockShortVideos = blockShortVideos,
         blockAppInstalls = blockAppInstalls,

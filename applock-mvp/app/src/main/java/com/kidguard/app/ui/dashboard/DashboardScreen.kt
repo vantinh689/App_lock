@@ -320,7 +320,7 @@ private fun AppLockRowCard(
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onToggleLock(!item.isLocked) }
+            .clickable(enabled = !item.lockedByKidMode) { onToggleLock(!item.isLocked) }
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Row(
@@ -403,12 +403,13 @@ private fun AppLockRowCard(
 
                 Switch(
                     checked = item.isLocked,
+                    enabled = !item.lockedByKidMode,
                     onCheckedChange = onToggleLock
                 )
             }
 
             // Per-app Stealth Fake Crash Cover toggle when locked
-            if (item.isLocked) {
+            if (item.isLocked && !item.lockedByKidMode) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Surface(
                     shape = VaultPillShape,

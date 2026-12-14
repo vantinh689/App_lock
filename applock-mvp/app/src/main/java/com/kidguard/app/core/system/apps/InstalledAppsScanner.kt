@@ -1,5 +1,13 @@
 package com.kidguard.app.core.system.apps
 
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
+import com.kidguard.app.di.ApplicationScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -35,6 +43,7 @@ data class InstalledAppInfo(
 
 @Singleton
 class InstalledAppsScanner @Inject constructor(
+    @ApplicationScope appScope: CoroutineScope,
     @ApplicationContext private val context: Context,
     private val packageManager: PackageManager,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher
@@ -42,17 +51,37 @@ class InstalledAppsScanner @Inject constructor(
     private val iconCache = LruCache<String, ImageBitmap>(140)
     private val scanMutex = Mutex()
 
-    @Volatile
-    private var cachedInstalledApps: List<InstalledAppInfo>? = null
+    private val inventory = MutableStateFlow<Map<String, InstalledAppInfo>?>(null)
+    val installedApps = inventory.filterNotNull()
+
+    fun snapshot(packageName: String): InstalledAppInfo? = inventory.value?.get(packageName)
+
+    init {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        // This singleton and its receiver share the application lifetime.
+        ContextCompat.registerReceiver(context, object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == Intent.ACTION_PACKAGE_REMOVED &&
+                    intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
+                appScope.launch { getInstalledApps(forceRefresh = true) }
+            }
+        }, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        appScope.launch { getInstalledApps() }
+    }
 
     suspend fun getInstalledApps(forceRefresh: Boolean = false): List<InstalledAppInfo> =
         withContext(ioDispatcher) {
             if (!forceRefresh) {
-                cachedInstalledApps?.let { return@withContext it }
+                inventory.value?.values?.toList()?.let { return@withContext it }
             }
             scanMutex.withLock {
                 if (!forceRefresh) {
-                    cachedInstalledApps?.let { return@withLock it }
+                    inventory.value?.values?.toList()?.let { return@withLock it }
                 }
 
                 val selfPkg = context.packageName
@@ -74,7 +103,7 @@ class InstalledAppsScanner @Inject constructor(
                 // Always include critical anti-bypass, App Store & short-video packages if present on device
                 val criticalAndStorePackages = SystemProtectionPackages.AUTO_SUGGEST_CRITICAL +
                     SystemProtectionPackages.APP_STORES_AND_SIDELOADERS +
-                    SystemProtectionPackages.SHORT_VIDEO_APPS
+                    SystemProtectionPackages.TIKTOK_PACKAGES + SystemProtectionPackages.SHORT_VIDEO_APPS
                 for (criticalPkg in criticalAndStorePackages) {
                     if (criticalPkg != selfPkg && isPackageInstalled(criticalPkg)) {
                         discoveredPackages.add(criticalPkg)
@@ -106,7 +135,7 @@ class InstalledAppsScanner @Inject constructor(
                         .thenBy { it.appLabel.lowercase(Locale.ROOT) }
                 )
 
-                cachedInstalledApps = result
+                inventory.value = result.associateBy { it.packageName }
                 result
             }
         }

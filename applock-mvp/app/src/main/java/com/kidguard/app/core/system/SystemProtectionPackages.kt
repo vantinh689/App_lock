@@ -1,7 +1,7 @@
 package com.kidguard.app.core.system
 
 /**
- * Critical system, App Store, Package Installer, and Short-Video packages
+ * Critical system, App Store, Package Installer, TikTok, and Short-Video packages
  * used for anti-bypass protection and Kid Mode enforcement.
  */
 object SystemProtectionPackages {
@@ -31,10 +31,17 @@ object SystemProtectionPackages {
         "com.happymod.apk"                   // HappyMod
     )
 
-    val SHORT_VIDEO_APPS = setOf(
+    val TIKTOK_PACKAGES = setOf(
         "com.zhiliaoapp.musically",          // TikTok Global
-        "com.ss.android.ugc.trill",          // TikTok Asia
+        "com.zhiliaoapp.musically.go",       // TikTok Lite Global
+        "com.ss.android.ugc.trill",          // TikTok Asia / Vietnam
+        "com.ss.android.ugc.trill.go",       // TikTok Lite Asia
         "com.ss.android.ugc.aweme",          // Douyin
+        "com.ss.android.ugc.tiktok",         // TikTok alternate ID
+        "com.tiktok.android.music"           // TikTok Music
+    )
+
+    val SHORT_VIDEO_APPS = setOf(
         "com.kwai.video",                    // Kwai
         "com.kwai.bulldog",                  // SnackVideo
         "video.like"                         // Likee
@@ -49,4 +56,11 @@ object SystemProtectionPackages {
     val KID_MODE_INSTALL_BLOCKERS = setOf(ANDROID_SETTINGS) +
         PACKAGE_INSTALLERS +
         APP_STORES_AND_SIDELOADERS
+
+    fun isTikTokPackage(packageName: String): Boolean {
+        return packageName in TIKTOK_PACKAGES ||
+            packageName.contains("tiktok", ignoreCase = true) ||
+            packageName.startsWith("com.zhiliaoapp.musically", ignoreCase = true) ||
+            packageName.startsWith("com.ss.android.ugc.trill", ignoreCase = true)
+    }
 }

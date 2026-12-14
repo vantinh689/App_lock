@@ -20,6 +20,7 @@ interface SettingsRepository {
     suspend fun setBlockFacebookReels(enabled: Boolean)
     suspend fun setKidModeConfig(
         enabled: Boolean,
+        blockTikTok: Boolean = true,
         blockHarmfulWeb: Boolean = true,
         blockShortVideos: Boolean = true,
         blockAppInstalls: Boolean = true,

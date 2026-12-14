@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kidguard.app.core.security.HarmfulWebCatalog
-import com.kidguard.app.core.system.SystemProtectionPackages
+import com.kidguard.app.core.system.kidModeCategory
 import com.kidguard.app.core.system.accessibility.AccessibilityPermissionNavigator
 import com.kidguard.app.core.system.accessibility.AccessibilityServiceStatusHelper
 import com.kidguard.app.core.system.apps.InstalledAppInfo
@@ -124,12 +124,8 @@ class DashboardViewModel @Inject constructor(
 
     private fun loadInstalledApps() {
         viewModelScope.launch {
-            val apps = installedAppsScanner.getInstalledApps()
-            controlsFlow.update {
-                it.copy(
-                    isLoading = false,
-                    installedApps = apps
-                )
+            installedAppsScanner.installedApps.collect { apps ->
+                controlsFlow.update { it.copy(isLoading = false, installedApps = apps.values.toList()) }
             }
         }
     }
@@ -190,6 +186,7 @@ class DashboardViewModel @Inject constructor(
     }
 
     fun updateKidModeSubOptions(
+        blockTikTok: Boolean,
         blockHarmfulWeb: Boolean,
         blockShortVideos: Boolean,
         blockAppInstalls: Boolean,
@@ -197,6 +194,7 @@ class DashboardViewModel @Inject constructor(
     ) {
         viewModelScope.launch {
             toggleKidModeUseCase.updateSubOptions(
+                blockTikTok = blockTikTok,
                 blockHarmfulWeb = blockHarmfulWeb,
                 blockShortVideos = blockShortVideos,
                 blockAppInstalls = blockAppInstalls,
@@ -259,11 +257,7 @@ class DashboardViewModel @Inject constructor(
         val trackedMap = trackedApps.associateBy { it.packageName }
         val merged = controls.installedApps.map { app ->
             val record = trackedMap[app.packageName]
-            val enforcedByKidMode = config.kidModeEnabled && (
-                (config.kidModeBlockAppInstalls && app.packageName in SystemProtectionPackages.KID_MODE_INSTALL_BLOCKERS) ||
-                    (config.kidModeBlockShortVideos && app.packageName in SystemProtectionPackages.SHORT_VIDEO_APPS) ||
-                    (config.kidModeLockGames && app.category == AppCategory.GAMES)
-                )
+            val enforcedByKidMode = config.kidModeCategory(app.packageName, app.category) != null
             DashboardAppItem(
                 packageName = app.packageName,
                 appLabel = app.appLabel,
@@ -280,13 +274,16 @@ class DashboardViewModel @Inject constructor(
         val gamesTotal = merged.count { it.category == AppCategory.GAMES }
         val kidModeAppLabels = merged.filter { it.lockedByKidMode }.map { it.appLabel }
         val kidModeWebRules = buildList {
+            if (config.kidModeEnabled && config.kidModeBlockTikTok) {
+                addAll(HarmfulWebCatalog.TIKTOK_WEB_RULES.sorted())
+            }
             if (config.kidModeEnabled && config.kidModeBlockShortVideos) {
                 addAll(HarmfulWebCatalog.SHORT_VIDEO_WEB_RULES.sorted())
             }
             if (config.kidModeEnabled && config.kidModeBlockHarmfulWeb) {
                 addAll(HarmfulWebCatalog.HARMFUL_AND_SIDELOAD_DOMAINS.sorted())
             }
-        }
+        }.distinct()
         val trimmedQuery = controls.searchQuery.trim()
 
         val filtered = merged.filter { item ->

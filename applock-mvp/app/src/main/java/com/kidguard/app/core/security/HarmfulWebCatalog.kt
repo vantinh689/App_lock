@@ -13,9 +13,13 @@ import java.util.Locale
  */
 object HarmfulWebCatalog {
 
-    val SHORT_VIDEO_WEB_RULES = setOf(
+    val TIKTOK_WEB_RULES = setOf(
         "tiktok.com",
-        "douyin.com",
+        "tiktokv.com",
+        "douyin.com"
+    )
+
+    val SHORT_VIDEO_WEB_RULES = setOf(
         "kwai.com",
         "snackvideo.com",
         "likee.video",
@@ -111,9 +115,15 @@ object HarmfulWebCatalog {
     fun findMatchedHarmfulRule(
         rawUrlOrText: String,
         includeHarmfulFilter: Boolean,
-        includeShortVideoWebFeeds: Boolean
+        includeShortVideoWebFeeds: Boolean,
+        includeTikTokWebFeeds: Boolean = includeShortVideoWebFeeds
     ): String? {
         if (rawUrlOrText.isBlank()) return null
+
+        if (includeTikTokWebFeeds) {
+            val tiktokMatch = WebLinkMatcher.findMatchedRule(rawUrlOrText, TIKTOK_WEB_RULES)
+            if (tiktokMatch != null) return tiktokMatch
+        }
 
         if (includeShortVideoWebFeeds) {
             val shortMatch = WebLinkMatcher.findMatchedRule(rawUrlOrText, SHORT_VIDEO_WEB_RULES)
