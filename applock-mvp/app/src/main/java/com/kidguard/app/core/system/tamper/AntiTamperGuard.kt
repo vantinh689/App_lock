@@ -191,12 +191,18 @@ class AntiTamperGuard @Inject constructor(
 
         private val APP_INFO_AND_STORAGE_ACTION_TOKENS = listOf(
             "force stop",
+            "buộc dừng",
             "uninstall",
+            "gỡ cài đặt",
             "clear data",
+            "xóa dữ liệu",
             "clear storage",
+            "xóa bộ nhớ",
             "manage space",
             "manage storage",
+            "quản lý dung lượng",
             "deactivate",
+            "hủy kích hoạt",
             "remove active admin",
             "turn off",
             "disable"

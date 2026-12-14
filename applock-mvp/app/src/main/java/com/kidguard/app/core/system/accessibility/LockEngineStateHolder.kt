@@ -5,6 +5,7 @@ import com.kidguard.app.di.IoDispatcher
 import com.kidguard.app.domain.model.LockedApp
 import com.kidguard.app.domain.model.SecurityConfig
 import com.kidguard.app.domain.repository.AuthRepository
+import com.kidguard.app.domain.repository.BlockedLinksRepository
 import com.kidguard.app.domain.repository.LockedAppsRepository
 import com.kidguard.app.domain.repository.SettingsRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -19,12 +20,13 @@ import javax.inject.Singleton
 
 /**
  * Maintains pre-warmed in-memory snapshots of [SecurityConfig], active [LockedApp] map,
- * and Keystore credential presence so [AppLockAccessibilityService] evaluates foreground launches
- * in O(1) time on the Main thread with zero blocking Room/DataStore/Keystore I/O.
+ * active blocked web link patterns, and Keystore credential presence so
+ * [AppLockAccessibilityService] runs with zero blocking I/O on the Main thread.
  */
 @Singleton
 class LockEngineStateHolder @Inject constructor(
     private val lockedAppsRepository: LockedAppsRepository,
+    private val blockedLinksRepository: BlockedLinksRepository,
     private val settingsRepository: SettingsRepository,
     private val authRepository: AuthRepository,
     @ApplicationScope private val appScope: CoroutineScope,
@@ -36,6 +38,8 @@ class LockEngineStateHolder @Inject constructor(
     private val _lockedAppsMap = MutableStateFlow<Map<String, LockedApp>>(emptyMap())
     val lockedAppsMap: StateFlow<Map<String, LockedApp>> = _lockedAppsMap.asStateFlow()
 
+    private val _customBlockedPatterns = MutableStateFlow<Set<String>>(emptySet())
+
     @Volatile
     private var hasConfiguredCredentialsSnapshot: Boolean = false
 
@@ -43,7 +47,6 @@ class LockEngineStateHolder @Inject constructor(
     var isAccessibilityServiceRunning: Boolean = false
 
     init {
-        // Warm EncryptedSharedPreferences / Keystore off the Main thread at startup
         appScope.launch(ioDispatcher) {
             hasConfiguredCredentialsSnapshot = authRepository.isCredentialConfigured()
             authRepository.isCredentialConfiguredFlow.collectLatest { configured ->
@@ -60,6 +63,11 @@ class LockEngineStateHolder @Inject constructor(
                 _lockedAppsMap.value = map
             }
         }
+        appScope.launch {
+            blockedLinksRepository.activePatternsFlow.collectLatest { patterns ->
+                _customBlockedPatterns.value = patterns
+            }
+        }
     }
 
     fun getLockedAppSnapshot(packageName: String): LockedApp? = _lockedAppsMap.value[packageName]
@@ -67,4 +75,28 @@ class LockEngineStateHolder @Inject constructor(
     fun getSecurityConfigSnapshot(): SecurityConfig = _securityConfig.value
 
     fun hasConfiguredCredentials(): Boolean = hasConfiguredCredentialsSnapshot
+
+    /**
+     * Returns custom user-blocked domains/URLs combined with automatic web-URL protection
+     * for YouTube Shorts (`youtube.com/shorts`) and Facebook Reels (`facebook.com/reel`)
+     * whenever their respective short-form toggles are active.
+     */
+    fun getEffectiveBlockedLinkRulesSnapshot(): Set<String> {
+        val config = _securityConfig.value
+        val custom = _customBlockedPatterns.value
+        if (!config.blockYoutubeShorts && !config.blockFacebookReels) {
+            return custom
+        }
+        return buildSet(custom.size + 4) {
+            addAll(custom)
+            if (config.blockYoutubeShorts) {
+                add("youtube.com/shorts")
+                add("youtu.be/shorts")
+            }
+            if (config.blockFacebookReels) {
+                add("facebook.com/reel")
+                add("facebook.com/reels")
+            }
+        }
+    }
 }

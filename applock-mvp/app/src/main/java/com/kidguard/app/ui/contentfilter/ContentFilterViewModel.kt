@@ -1,0 +1,113 @@
+package com.kidguard.app.ui.contentfilter
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.kidguard.app.domain.model.BlockedLink
+import com.kidguard.app.domain.repository.BlockedLinksRepository
+import com.kidguard.app.domain.repository.SettingsRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class ContentFilterUiState(
+    val blockYoutubeShorts: Boolean = false,
+    val blockFacebookReels: Boolean = false,
+    val blockedLinks: List<BlockedLink> = emptyList(),
+    val inputDraft: String = "",
+    val inputError: String? = null
+)
+
+@HiltViewModel
+class ContentFilterViewModel @Inject constructor(
+    private val blockedLinksRepository: BlockedLinksRepository,
+    private val settingsRepository: SettingsRepository
+) : ViewModel() {
+
+    private data class DraftState(
+        val input: String = "",
+        val error: String? = null
+    )
+
+    private val draftFlow = MutableStateFlow(DraftState())
+
+    val uiState: StateFlow<ContentFilterUiState> = combine(
+        settingsRepository.securityConfigFlow,
+        blockedLinksRepository.allBlockedLinksFlow,
+        draftFlow
+    ) { config, links, draft ->
+        ContentFilterUiState(
+            blockYoutubeShorts = config.blockYoutubeShorts,
+            blockFacebookReels = config.blockFacebookReels,
+            blockedLinks = links,
+            inputDraft = draft.input,
+            inputError = draft.error
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = ContentFilterUiState()
+    )
+
+    fun onInputChanged(value: String) {
+        draftFlow.update { it.copy(input = value, error = null) }
+    }
+
+    fun submitDraftLink() {
+        val raw = draftFlow.value.input
+        addLinkRule(raw, clearDraftOnSuccess = true)
+    }
+
+    fun quickAddPreset(preset: String) {
+        addLinkRule(preset, clearDraftOnSuccess = false)
+    }
+
+    private fun addLinkRule(raw: String, clearDraftOnSuccess: Boolean) {
+        viewModelScope.launch {
+            val result = blockedLinksRepository.addBlockedLink(raw)
+            if (result.isSuccess) {
+                if (clearDraftOnSuccess) {
+                    draftFlow.update { DraftState() }
+                } else {
+                    draftFlow.update { it.copy(error = null) }
+                }
+            } else {
+                draftFlow.update {
+                    it.copy(
+                        error = result.exceptionOrNull()?.message
+                            ?: "Invalid link or domain"
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleLinkEnabled(link: BlockedLink, enabled: Boolean) {
+        viewModelScope.launch {
+            blockedLinksRepository.setLinkEnabled(link.id, enabled)
+        }
+    }
+
+    fun deleteLink(link: BlockedLink) {
+        viewModelScope.launch {
+            blockedLinksRepository.deleteBlockedLink(link.id)
+        }
+    }
+
+    fun setBlockYoutubeShorts(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setBlockYoutubeShorts(enabled)
+        }
+    }
+
+    fun setBlockFacebookReels(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setBlockFacebookReels(enabled)
+        }
+    }
+}

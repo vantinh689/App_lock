@@ -7,8 +7,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Tracks ephemeral unlocked app sessions in memory using a monotonic clock ([SystemClock.elapsedRealtime])
- * so wall-clock tampering cannot bypass timeout re-lock policies.
+ * Tracks ephemeral unlocked app & web-link sessions in memory using a monotonic clock
+ * ([SystemClock.elapsedRealtime]) so wall-clock tampering cannot bypass timeout re-lock policies.
  */
 @Singleton
 class UnlockSessionTracker constructor(
@@ -18,33 +18,35 @@ class UnlockSessionTracker constructor(
     constructor() : this({ SystemClock.elapsedRealtime() })
 
     private data class SessionRecord(
+        val hostPackageName: String,
         val unlockedAtElapsedMs: Long,
         val backgroundedAtElapsedMs: Long? = null
     )
 
     private val sessions = ConcurrentHashMap<String, SessionRecord>()
 
-    @Volatile
-    private var currentForegroundUnlockedPackage: String? = null
-
-    fun grantUnlockSession(packageName: String) {
+    fun grantUnlockSession(
+        sessionKey: String,
+        hostPackageName: String = sessionKey
+    ) {
         val now = elapsedRealtimeProvider()
-        sessions[packageName] = SessionRecord(
+        sessions[sessionKey] = SessionRecord(
+            hostPackageName = hostPackageName,
             unlockedAtElapsedMs = now,
             backgroundedAtElapsedMs = null
         )
-        currentForegroundUnlockedPackage = packageName
     }
 
     /**
-     * Evaluates whether [packageName] currently holds a valid unlock session under [policy].
+     * Evaluates whether [sessionKey] (a packageName or `"web:<rule>"`) currently holds
+     * a valid unlock session under [policy].
      */
     fun isPackageCurrentlyUnlocked(
-        packageName: String,
+        sessionKey: String,
         policy: RelockPolicy,
         timeoutMinutes: Int
     ): Boolean {
-        val record = sessions[packageName] ?: return false
+        val record = sessions[sessionKey] ?: return false
         return when (policy) {
             RelockPolicy.IMMEDIATELY -> {
                 record.backgroundedAtElapsedMs == null
@@ -59,12 +61,10 @@ class UnlockSessionTracker constructor(
                 val timeoutMs = timeoutMinutes.coerceAtLeast(1) * 60_000L
                 val elapsedSinceLeft = elapsedRealtimeProvider() - leftAt
                 if (elapsedSinceLeft >= timeoutMs) {
-                    sessions.remove(packageName)
+                    sessions.remove(sessionKey)
                     false
                 } else {
-                    // User returned within allowed timeout window; mark active in foreground again
-                    sessions[packageName] = record.copy(backgroundedAtElapsedMs = null)
-                    currentForegroundUnlockedPackage = packageName
+                    sessions[sessionKey] = record.copy(backgroundedAtElapsedMs = null)
                     true
                 }
             }
@@ -75,47 +75,40 @@ class UnlockSessionTracker constructor(
      * Invoked when the user transitions to a new non-transient foreground package [newPackageName].
      */
     fun onForegroundAppChanged(newPackageName: String, policy: RelockPolicy) {
-        val previous = currentForegroundUnlockedPackage
-        if (previous != null && previous != newPackageName) {
-            when (policy) {
-                RelockPolicy.IMMEDIATELY -> {
-                    sessions.remove(previous)
-                }
+        val now = elapsedRealtimeProvider()
+        for ((key, record) in sessions.entries) {
+            if (record.hostPackageName != newPackageName) {
+                when (policy) {
+                    RelockPolicy.IMMEDIATELY -> {
+                        if (record.backgroundedAtElapsedMs == null) {
+                            sessions.remove(key)
+                        }
+                    }
 
-                RelockPolicy.ON_SCREEN_OFF -> {
-                    // Keep session alive until screen turns off
-                }
+                    RelockPolicy.ON_SCREEN_OFF -> {
+                        // Keep session alive until screen turns off
+                    }
 
-                RelockPolicy.AFTER_TIMEOUT -> {
-                    sessions.computeIfPresent(previous) { _, existing ->
-                        if (existing.backgroundedAtElapsedMs == null) {
-                            existing.copy(backgroundedAtElapsedMs = elapsedRealtimeProvider())
-                        } else {
-                            existing
+                    RelockPolicy.AFTER_TIMEOUT -> {
+                        if (record.backgroundedAtElapsedMs == null) {
+                            sessions[key] = record.copy(backgroundedAtElapsedMs = now)
                         }
                     }
                 }
+            } else if (record.backgroundedAtElapsedMs != null && policy == RelockPolicy.ON_SCREEN_OFF) {
+                sessions[key] = record.copy(backgroundedAtElapsedMs = null)
             }
-        }
-        currentForegroundUnlockedPackage = if (sessions.containsKey(newPackageName)) {
-            newPackageName
-        } else {
-            null
         }
     }
 
     /**
-     * Immediately revokes all active unlock sessions (called on screen off, device boot, or lock toggle).
+     * Immediately revokes all active unlock sessions (called on screen off, Strict Recents, or boot).
      */
     fun revokeAllSessions() {
         sessions.clear()
-        currentForegroundUnlockedPackage = null
     }
 
-    fun revokePackageSession(packageName: String) {
-        sessions.remove(packageName)
-        if (currentForegroundUnlockedPackage == packageName) {
-            currentForegroundUnlockedPackage = null
-        }
+    fun revokePackageSession(sessionKey: String) {
+        sessions.remove(sessionKey)
     }
 }

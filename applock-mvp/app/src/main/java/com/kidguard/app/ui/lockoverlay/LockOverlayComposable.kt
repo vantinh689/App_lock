@@ -67,6 +67,8 @@ data class LockOverlayUiState(
     val showBiometricButton: Boolean,
     val showFakeCrashCover: Boolean,
     val isAntiTamperIntercept: Boolean = false,
+    val customUnlockSessionKey: String? = null,
+    val blockedLinkReason: String? = null,
     val isScreenRecordingDetected: Boolean = false,
     val failedAttempts: Int,
     val lockoutRemainingSeconds: Int = 0,
@@ -235,6 +237,8 @@ private fun RealAuthenticationSurface(
                         "Locked out — try again in ${state.lockoutRemainingSeconds}s"
                     state.failedAttempts > 0 ->
                         "Wrong credential (${state.failedAttempts} failed)"
+                    !state.blockedLinkReason.isNullOrBlank() ->
+                        state.blockedLinkReason
                     state.isAntiTamperIntercept ->
                         "Anti-Tamper Shield • Verify owner to unlock Settings for 30s"
                     state.authMethod == AuthMethod.PATTERN ->
@@ -243,7 +247,11 @@ private fun RealAuthenticationSurface(
                         "Enter your ${state.pinLength}-digit PIN"
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (state.failedAttempts > 0 || state.lockoutRemainingSeconds > 0) {
+                color = if (
+                    state.failedAttempts > 0 ||
+                    state.lockoutRemainingSeconds > 0 ||
+                    !state.blockedLinkReason.isNullOrBlank()
+                ) {
                     semantic.dangerRed
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant

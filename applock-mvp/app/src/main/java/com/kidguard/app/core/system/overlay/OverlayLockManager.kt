@@ -125,6 +125,38 @@ class OverlayLockManager @Inject constructor(
     }
 
     /**
+     * Blocks access to a matched web domain or URL path inside a browser / Custom Tab / WebView.
+     * Authenticating unlocks `"web:$matchedRule"` for the active browser session.
+     */
+    fun showWebLinkBlockOverlay(hostPackageName: String, matchedRule: String) {
+        val syntheticTarget = LockedApp(
+            packageName = hostPackageName,
+            appLabel = hostPackageName,
+            isLocked = true,
+            fakeCrashEnabled = false
+        )
+        val sessionKey = "web:$matchedRule"
+        val reason = "Blocked Web Link • $matchedRule"
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            showLockOverlayOnMain(
+                lockedApp = syntheticTarget,
+                isAntiTamper = false,
+                customSessionKey = sessionKey,
+                blockedLinkReason = reason
+            )
+        } else {
+            appScope.launch(mainDispatcher) {
+                showLockOverlayOnMain(
+                    lockedApp = syntheticTarget,
+                    isAntiTamper = false,
+                    customSessionKey = sessionKey,
+                    blockedLinkReason = reason
+                )
+            }
+        }
+    }
+
+    /**
      * Triggered immediately after `GLOBAL_ACTION_BACK` when `AntiTamperGuard` catches an
      * unauthorized attempt to Force Stop, Clear Data, deactivate Device Admin, or disable
      * VaultGuard's Accessibility Service. Successful auth unlocks a 30-second admin window.
@@ -146,10 +178,19 @@ class OverlayLockManager @Inject constructor(
     }
 
     @MainThread
-    private fun showLockOverlayOnMain(lockedApp: LockedApp, isAntiTamper: Boolean) {
+    private fun showLockOverlayOnMain(
+        lockedApp: LockedApp,
+        isAntiTamper: Boolean,
+        customSessionKey: String? = null,
+        blockedLinkReason: String? = null
+    ) {
         if (!Settings.canDrawOverlays(context)) return
 
-        if (isOverlayVisible && activeOverlayPackage == lockedApp.packageName) {
+        if (
+            isOverlayVisible &&
+            activeOverlayPackage == lockedApp.packageName &&
+            uiStateFlow.value?.customUnlockSessionKey == customSessionKey
+        ) {
             return
         }
 
@@ -176,8 +217,10 @@ class OverlayLockManager @Inject constructor(
             pinLength = config.pinLength,
             shufflePinPad = config.shufflePinPad,
             showBiometricButton = canUseBiometric,
-            showFakeCrashCover = if (isAntiTamper) false else lockedApp.fakeCrashEnabled,
+            showFakeCrashCover = if (isAntiTamper || customSessionKey != null) false else lockedApp.fakeCrashEnabled,
             isAntiTamperIntercept = isAntiTamper,
+            customUnlockSessionKey = customSessionKey,
+            blockedLinkReason = blockedLinkReason,
             isScreenRecordingDetected = screenRecordingMonitor.isRecordingDetected.value,
             failedAttempts = 0,
             lockoutRemainingSeconds = activeCooldownSec,
@@ -392,14 +435,23 @@ class OverlayLockManager @Inject constructor(
 
     @MainThread
     private fun onAuthenticationSucceeded(packageName: String) {
-        val wasAntiTamper = uiStateFlow.value?.isAntiTamperIntercept == true
+        val activeState = uiStateFlow.value
+        val wasAntiTamper = activeState?.isAntiTamperIntercept == true
+        val customKey = activeState?.customUnlockSessionKey
         lockoutUntilElapsedMs = 0L
         if (wasAntiTamper) {
             antiTamperSessionManager.unlockAdminSession(
                 AntiTamperSessionManager.DEFAULT_UNLOCK_DURATION_MS
             )
         }
-        unlockSessionTracker.grantUnlockSession(packageName)
+        if (!customKey.isNullOrBlank()) {
+            unlockSessionTracker.grantUnlockSession(
+                sessionKey = customKey,
+                hostPackageName = packageName
+            )
+        } else {
+            unlockSessionTracker.grantUnlockSession(packageName)
+        }
         dismissOverlayOnMain()
     }
 

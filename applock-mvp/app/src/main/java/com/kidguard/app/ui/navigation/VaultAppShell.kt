@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CameraFront
+import androidx.compose.material.icons.outlined.PublicOff
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -28,6 +29,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.kidguard.app.ui.contentfilter.ContentFilterScreen
+import com.kidguard.app.ui.contentfilter.ContentFilterViewModel
 import com.kidguard.app.ui.dashboard.DashboardScreen
 import com.kidguard.app.ui.dashboard.DashboardViewModel
 import com.kidguard.app.ui.intruder.IntruderGalleryScreen
@@ -44,6 +47,7 @@ private enum class VaultTab(
     val icon: ImageVector
 ) {
     DASHBOARD("dashboard", "Apps", Icons.Outlined.Apps),
+    CONTENT_FILTER("content_filter", "Web & Reels", Icons.Outlined.PublicOff),
     INTRUDERS("intruders", "Intruders", Icons.Outlined.CameraFront),
     SETTINGS("settings", "Security", Icons.Outlined.Tune)
 }
@@ -155,6 +159,11 @@ private fun UnlockedVaultShell(
                     viewModel = dashboardVm,
                     onPrepareExternalNavigation = onPrepareExternalNavigation
                 )
+            }
+
+            composable(VaultTab.CONTENT_FILTER.route) {
+                val filterVm: ContentFilterViewModel = hiltViewModel()
+                ContentFilterScreen(viewModel = filterVm)
             }
 
             composable(VaultTab.INTRUDERS.route) {

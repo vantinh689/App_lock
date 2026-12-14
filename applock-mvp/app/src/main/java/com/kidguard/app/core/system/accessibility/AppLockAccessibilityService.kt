@@ -12,8 +12,11 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
 import com.kidguard.app.MainActivity
 import com.kidguard.app.core.security.VaultAdminSessionManager
+import com.kidguard.app.core.system.content.ContentBlockDecision
+import com.kidguard.app.core.system.content.WebAndShortFormBlocker
 import com.kidguard.app.core.system.overlay.OverlayLockManager
 import com.kidguard.app.core.system.tamper.AntiTamperGuard
 import com.kidguard.app.core.system.tamper.AntiTamperSessionManager
@@ -56,6 +59,9 @@ class AppLockAccessibilityService : AccessibilityService() {
     lateinit var antiTamperSessionManager: AntiTamperSessionManager
 
     @Inject
+    lateinit var webAndShortFormBlocker: WebAndShortFormBlocker
+
+    @Inject
     lateinit var keyguardManager: KeyguardManager
 
     @Inject
@@ -69,6 +75,9 @@ class AppLockAccessibilityService : AccessibilityService() {
 
     @Volatile
     private var lastMultiWindowContentCheckElapsedMs: Long = 0L
+
+    @Volatile
+    private var lastContentFilterCheckElapsedMs: Long = 0L
 
     private var cachedImePackages: Set<String> = emptySet()
     private var lastImeCacheRefreshMs: Long = 0L
@@ -101,6 +110,7 @@ class AppLockAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         stateHolder.isAccessibilityServiceRunning = true
         refreshInputMethodPackages()
+        webAndShortFormBlocker.refreshBrowserPackages()
         registerScreenReceiver()
     }
 
@@ -122,8 +132,8 @@ class AppLockAccessibilityService : AccessibilityService() {
 
         // Fast-path handling for TYPE_WINDOW_CONTENT_CHANGED:
         // 1. Run Anti-Tamper only if package belongs to Settings / PackageInstaller.
-        // 2. Run throttled Multi-Window visibility check (at most once every 200ms) only if multiple
-        //    interactive windows are on screen (Split-Screen / Pop-up View).
+        // 2. Run Content Filter (Web Links, YouTube Shorts, Facebook Reels) with 220ms throttle.
+        // 3. Run throttled Multi-Window visibility check (200ms).
         if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             if (!eventPkg.isNullOrBlank() && antiTamperGuard.isMonitoredPackage(eventPkg)) {
                 val intercepted = inspectAndBlockTamperIfNeeded(
@@ -135,6 +145,15 @@ class AppLockAccessibilityService : AccessibilityService() {
             }
 
             val nowElapsed = SystemClock.elapsedRealtime()
+            if (!eventPkg.isNullOrBlank() &&
+                nowElapsed - lastContentFilterCheckElapsedMs >= CONTENT_FILTER_THROTTLE_MS
+            ) {
+                lastContentFilterCheckElapsedMs = nowElapsed
+                if (evaluateWebAndShortFormIfNeeded(eventPkg, event.className?.toString())) {
+                    return
+                }
+            }
+
             if (nowElapsed - lastMultiWindowContentCheckElapsedMs >= MULTI_WINDOW_CONTENT_THROTTLE_MS) {
                 lastMultiWindowContentCheckElapsedMs = nowElapsed
                 enforceMultiWindowProtectionIfNeeded(onlyWhenMultipleAppWindows = true)
@@ -264,7 +283,7 @@ class AppLockAccessibilityService : AccessibilityService() {
         val lockedApp = stateHolder.getLockedAppSnapshot(packageName)
         if (lockedApp != null && lockedApp.isLocked) {
             val alreadyUnlocked = unlockSessionTracker.isPackageCurrentlyUnlocked(
-                packageName = packageName,
+                sessionKey = packageName,
                 policy = config.relockPolicy,
                 timeoutMinutes = config.relockTimeoutMinutes
             )
@@ -282,8 +301,89 @@ class AppLockAccessibilityService : AccessibilityService() {
         )
         if (multiWindowLockedApp != null) {
             overlayLockManager.showLockOverlay(multiWindowLockedApp)
-        } else if (overlayLockManager.isOverlayVisible) {
-            overlayLockManager.dismissOverlay()
+            return
+        }
+
+        // Check Web Browser Blocked Links, YouTube Shorts, and Facebook Reels on window transitions
+        if (evaluateWebAndShortFormIfNeeded(packageName, className)) {
+            return
+        }
+
+        if (overlayLockManager.isOverlayVisible) {
+            // Do not dismiss a Web-Link block overlay while the user is still inside the same browser
+            val isLockingWebInThisPkg = overlayLockManager.activeOverlayPackage == packageName
+            if (!isLockingWebInThisPkg) {
+                overlayLockManager.dismissOverlay()
+            }
+        }
+    }
+
+    private fun evaluateWebAndShortFormIfNeeded(
+        packageName: String,
+        className: String?
+    ): Boolean {
+        if (isTransientSystemWindow(packageName, className)) return false
+        if (packageName == applicationContext.packageName) return false
+
+        val config = stateHolder.getSecurityConfigSnapshot()
+        if (!config.isMasterProtectionEnabled || !stateHolder.hasConfiguredCredentials()) {
+            return false
+        }
+
+        // If the entire app itself is locked and currently covered by the lock overlay, skip tree scan
+        if (overlayLockManager.isOverlayVisible) {
+            return true
+        }
+
+        val effectiveWebRules = stateHolder.getEffectiveBlockedLinkRulesSnapshot()
+        if (
+            !webAndShortFormBlocker.shouldInspectContentEventsForPackage(
+                packageName = packageName,
+                config = config,
+                hasBlockedWebRules = effectiveWebRules.isNotEmpty()
+            )
+        ) {
+            return false
+        }
+
+        val decision = webAndShortFormBlocker.inspectActiveWindow(
+            packageName = packageName,
+            eventClassName = className,
+            config = config,
+            effectiveBlockedWebRules = effectiveWebRules,
+            isWebRuleTemporarilyUnlocked = { rule ->
+                unlockSessionTracker.isPackageCurrentlyUnlocked(
+                    sessionKey = "web:$rule",
+                    policy = config.relockPolicy,
+                    timeoutMinutes = config.relockTimeoutMinutes
+                )
+            },
+            rootNodeProvider = { runCatching { rootInActiveWindow }.getOrNull() }
+        ) ?: return false
+
+        return when (decision) {
+            is ContentBlockDecision.BlockedShortFormFeed -> {
+                if (webAndShortFormBlocker.canDispatchShortFormBackNow()) {
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                    Toast.makeText(
+                        applicationContext,
+                        "VaultGuard: ${decision.featureTitle} is blocked",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                true
+            }
+
+            is ContentBlockDecision.BlockedWebUrl -> {
+                if (webAndShortFormBlocker.canDispatchShortFormBackNow()) {
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                }
+                overlayLockManager.showWebLinkBlockOverlay(
+                    hostPackageName = decision.hostPackageName,
+                    matchedRule = decision.matchedRule
+                )
+                true
+            }
         }
     }
 
@@ -352,7 +452,7 @@ class AppLockAccessibilityService : AccessibilityService() {
             lookupLockedApp = stateHolder::getLockedAppSnapshot,
             isPackageUnlocked = { pkg ->
                 unlockSessionTracker.isPackageCurrentlyUnlocked(
-                    packageName = pkg,
+                    sessionKey = pkg,
                     policy = config.relockPolicy,
                     timeoutMinutes = config.relockTimeoutMinutes
                 )
@@ -425,6 +525,7 @@ class AppLockAccessibilityService : AccessibilityService() {
     companion object {
         private const val IME_CACHE_TTL_MS = 60_000L
         private const val MULTI_WINDOW_CONTENT_THROTTLE_MS = 200L
+        private const val CONTENT_FILTER_THROTTLE_MS = 220L
 
         private val TRANSIENT_SYSTEM_PACKAGES = setOf(
             "com.android.systemui",
