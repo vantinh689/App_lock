@@ -164,6 +164,8 @@ fun DashboardScreen(
                     KidModeShieldCard(
                         config = state.securityConfig,
                         detectedGamesCount = state.detectedGamesCount,
+                        lockedAppLabels = state.kidModeLockedAppLabels,
+                        activeWebRules = state.kidModeWebRules,
                         onToggleKidMode = viewModel::setKidModeEnabled,
                         onUpdateSubOptions = viewModel::updateKidModeSubOptions
                     )
@@ -370,6 +372,20 @@ private fun AppLockRowCard(
                                 tint = semantic.protectedGreen,
                                 modifier = Modifier.size(15.dp)
                             )
+                        }
+                        if (item.lockedByKidMode) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Surface(
+                                shape = VaultPillShape,
+                                color = semantic.protectedGreenContainer
+                            ) {
+                                Text(
+                                    text = "KID MODE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = semantic.onProtectedGreenContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
                         }
                     }
                     Text(

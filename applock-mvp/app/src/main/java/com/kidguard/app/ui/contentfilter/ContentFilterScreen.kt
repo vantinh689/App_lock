@@ -109,6 +109,8 @@ fun ContentFilterScreen(
                 KidModeShieldCard(
                     config = state.securityConfig,
                     detectedGamesCount = state.detectedGamesCount,
+                    lockedAppLabels = state.kidModeLockedAppLabels,
+                    activeWebRules = state.kidModeWebRules,
                     onToggleKidMode = viewModel::setKidModeEnabled,
                     onUpdateSubOptions = viewModel::updateKidModeSubOptions
                 )
@@ -276,6 +278,36 @@ fun ContentFilterScreen(
                         onToggle = { enabled -> viewModel.toggleLinkEnabled(link, enabled) },
                         onDelete = { viewModel.deleteLink(link) }
                     )
+                }
+            }
+
+            if (state.securityConfig.kidModeEnabled && state.kidModeWebRules.isNotEmpty()) {
+                item(key = "kid_mode_active_web_rules") {
+                    Card(
+                        shape = VaultCardShape,
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        border = BorderStroke(
+                            1.dp,
+                            VaultThemeExtras.semanticColors.protectedGreen.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = "Active Kid Mode Built-in Web Rules (${state.kidModeWebRules.size}+)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = VaultThemeExtras.semanticColors.protectedGreen
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = state.kidModeWebRules.joinToString(separator = " • "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
         }

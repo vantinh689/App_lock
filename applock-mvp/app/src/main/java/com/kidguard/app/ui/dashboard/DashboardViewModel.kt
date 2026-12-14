@@ -7,6 +7,8 @@ import android.provider.Settings
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kidguard.app.core.security.HarmfulWebCatalog
+import com.kidguard.app.core.system.SystemProtectionPackages
 import com.kidguard.app.core.system.accessibility.AccessibilityPermissionNavigator
 import com.kidguard.app.core.system.accessibility.AccessibilityServiceStatusHelper
 import com.kidguard.app.core.system.apps.InstalledAppInfo
@@ -55,6 +57,7 @@ data class DashboardAppItem(
     val isSuggestedSensitive: Boolean,
     val isCriticalAntiBypass: Boolean,
     val isLocked: Boolean,
+    val lockedByKidMode: Boolean = false,
     val fakeCrashEnabled: Boolean
 )
 
@@ -69,6 +72,8 @@ data class DashboardUiState(
     val showAccessibilityDisclosureModal: Boolean = false,
     val securityConfig: SecurityConfig = SecurityConfig(),
     val detectedGamesCount: Int = 0,
+    val kidModeLockedAppLabels: List<String> = emptyList(),
+    val kidModeWebRules: List<String> = emptyList(),
     val lockedCount: Int = 0,
     val suggestedItems: List<DashboardAppItem> = emptyList(),
     val otherItems: List<DashboardAppItem> = emptyList()
@@ -254,19 +259,34 @@ class DashboardViewModel @Inject constructor(
         val trackedMap = trackedApps.associateBy { it.packageName }
         val merged = controls.installedApps.map { app ->
             val record = trackedMap[app.packageName]
+            val enforcedByKidMode = config.kidModeEnabled && (
+                (config.kidModeBlockAppInstalls && app.packageName in SystemProtectionPackages.KID_MODE_INSTALL_BLOCKERS) ||
+                    (config.kidModeBlockShortVideos && app.packageName in SystemProtectionPackages.SHORT_VIDEO_APPS) ||
+                    (config.kidModeLockGames && app.category == AppCategory.GAMES)
+                )
             DashboardAppItem(
                 packageName = app.packageName,
                 appLabel = app.appLabel,
                 category = app.category,
                 isSuggestedSensitive = app.isSuggestedSensitive,
                 isCriticalAntiBypass = app.isAutoSuggestedCritical,
-                isLocked = record?.isLocked ?: false,
+                isLocked = (record?.isLocked ?: false) || enforcedByKidMode,
+                lockedByKidMode = enforcedByKidMode,
                 fakeCrashEnabled = record?.fakeCrashEnabled ?: false
             )
         }
 
         val lockedTotal = merged.count { it.isLocked }
         val gamesTotal = merged.count { it.category == AppCategory.GAMES }
+        val kidModeAppLabels = merged.filter { it.lockedByKidMode }.map { it.appLabel }
+        val kidModeWebRules = buildList {
+            if (config.kidModeEnabled && config.kidModeBlockShortVideos) {
+                addAll(HarmfulWebCatalog.SHORT_VIDEO_WEB_RULES.sorted())
+            }
+            if (config.kidModeEnabled && config.kidModeBlockHarmfulWeb) {
+                addAll(HarmfulWebCatalog.HARMFUL_AND_SIDELOAD_DOMAINS.sorted())
+            }
+        }
         val trimmedQuery = controls.searchQuery.trim()
 
         val filtered = merged.filter { item ->
@@ -350,6 +370,8 @@ class DashboardViewModel @Inject constructor(
             showAccessibilityDisclosureModal = controls.showDisclosureModal,
             securityConfig = config,
             detectedGamesCount = gamesTotal,
+            kidModeLockedAppLabels = kidModeAppLabels,
+            kidModeWebRules = kidModeWebRules,
             lockedCount = lockedTotal,
             suggestedItems = suggestedSection,
             otherItems = otherSection

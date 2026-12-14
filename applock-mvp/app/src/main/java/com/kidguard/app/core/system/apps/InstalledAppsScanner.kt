@@ -71,9 +71,10 @@ class InstalledAppsScanner @Inject constructor(
                         }
                 }
 
-                // Always include critical anti-bypass & App Store packages if present on device
+                // Always include critical anti-bypass, App Store & short-video packages if present on device
                 val criticalAndStorePackages = SystemProtectionPackages.AUTO_SUGGEST_CRITICAL +
-                    SystemProtectionPackages.APP_STORES_AND_SIDELOADERS
+                    SystemProtectionPackages.APP_STORES_AND_SIDELOADERS +
+                    SystemProtectionPackages.SHORT_VIDEO_APPS
                 for (criticalPkg in criticalAndStorePackages) {
                     if (criticalPkg != selfPkg && isPackageInstalled(criticalPkg)) {
                         discoveredPackages.add(criticalPkg)
