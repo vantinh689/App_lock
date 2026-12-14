@@ -11,6 +11,8 @@ data class SecurityConfig(
     val relockPolicy: RelockPolicy = RelockPolicy.IMMEDIATELY,
     val relockTimeoutMinutes: Int = 1,
     val strictRecentsProtectionEnabled: Boolean = true,
+    val blockYoutubeShorts: Boolean = false,
+    val blockFacebookReels: Boolean = false,
     val intruderSelfieEnabled: Boolean = false,
     val intruderMaxAttempts: Int = 3,
     val antiUninstallEnabled: Boolean = false

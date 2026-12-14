@@ -41,6 +41,12 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun setStrictRecentsProtectionEnabled(enabled: Boolean) =
         preferencesDataStore.setStrictRecentsProtectionEnabled(enabled)
 
+    override suspend fun setBlockYoutubeShorts(enabled: Boolean) =
+        preferencesDataStore.setBlockYoutubeShorts(enabled)
+
+    override suspend fun setBlockFacebookReels(enabled: Boolean) =
+        preferencesDataStore.setBlockFacebookReels(enabled)
+
     override suspend fun setIntruderSelfieConfig(enabled: Boolean, maxAttempts: Int) =
         preferencesDataStore.setIntruderSelfieConfig(enabled, maxAttempts)
 

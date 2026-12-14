@@ -16,6 +16,8 @@ interface SettingsRepository {
     suspend fun setShufflePinPad(enabled: Boolean)
     suspend fun setRelockPolicy(policy: RelockPolicy, timeoutMinutes: Int = 1)
     suspend fun setStrictRecentsProtectionEnabled(enabled: Boolean)
+    suspend fun setBlockYoutubeShorts(enabled: Boolean)
+    suspend fun setBlockFacebookReels(enabled: Boolean)
     suspend fun setIntruderSelfieConfig(enabled: Boolean, maxAttempts: Int = 3)
     suspend fun setAntiUninstallEnabled(enabled: Boolean)
 }

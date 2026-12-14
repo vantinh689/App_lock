@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import com.kidguard.app.data.local.datastore.AppLockPreferencesDataStore
 import com.kidguard.app.data.local.db.AppLockDatabase
+import com.kidguard.app.data.local.db.BlockedLinkDao
 import com.kidguard.app.data.local.db.IntruderLogDao
 import com.kidguard.app.data.local.db.LockedAppDao
 import dagger.Module
@@ -35,8 +36,15 @@ object DatabaseModule {
             context,
             AppLockDatabase::class.java,
             AppLockDatabase.DATABASE_NAME
-        ).build()
+        )
+            .addMigrations(AppLockDatabase.MIGRATION_1_2)
+            .build()
     }
+
+    @Provides
+    @Singleton
+    fun provideBlockedLinkDao(database: AppLockDatabase): BlockedLinkDao =
+        database.blockedLinkDao()
 
     @Provides
     @Singleton

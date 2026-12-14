@@ -1,10 +1,12 @@
 package com.kidguard.app.di
 
 import com.kidguard.app.data.repository.AuthRepositoryImpl
+import com.kidguard.app.data.repository.BlockedLinksRepositoryImpl
 import com.kidguard.app.data.repository.IntruderLogRepositoryImpl
 import com.kidguard.app.data.repository.LockedAppsRepositoryImpl
 import com.kidguard.app.data.repository.SettingsRepositoryImpl
 import com.kidguard.app.domain.repository.AuthRepository
+import com.kidguard.app.domain.repository.BlockedLinksRepository
 import com.kidguard.app.domain.repository.IntruderLogRepository
 import com.kidguard.app.domain.repository.LockedAppsRepository
 import com.kidguard.app.domain.repository.SettingsRepository
@@ -33,4 +35,8 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindSettingsRepository(impl: SettingsRepositoryImpl): SettingsRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindBlockedLinksRepository(impl: BlockedLinksRepositoryImpl): BlockedLinksRepository
 }

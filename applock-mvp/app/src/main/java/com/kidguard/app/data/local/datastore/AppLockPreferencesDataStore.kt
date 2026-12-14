@@ -45,6 +45,8 @@ class AppLockPreferencesDataStore @Inject constructor(
                 relockPolicy = runCatching { RelockPolicy.valueOf(relockPolicyName) }.getOrDefault(RelockPolicy.IMMEDIATELY),
                 relockTimeoutMinutes = (prefs[Keys.RELOCK_TIMEOUT_MINUTES] ?: 1).coerceIn(1, 60),
                 strictRecentsProtectionEnabled = prefs[Keys.STRICT_RECENTS_PROTECTION] ?: true,
+                blockYoutubeShorts = prefs[Keys.BLOCK_YOUTUBE_SHORTS] ?: false,
+                blockFacebookReels = prefs[Keys.BLOCK_FACEBOOK_REELS] ?: false,
                 intruderSelfieEnabled = prefs[Keys.INTRUDER_SELFIE_ENABLED] ?: false,
                 intruderMaxAttempts = (prefs[Keys.INTRUDER_MAX_ATTEMPTS] ?: 3).coerceIn(1, 10),
                 antiUninstallEnabled = prefs[Keys.ANTI_UNINSTALL_ENABLED] ?: false
@@ -89,6 +91,14 @@ class AppLockPreferencesDataStore @Inject constructor(
         dataStore.edit { it[Keys.STRICT_RECENTS_PROTECTION] = enabled }
     }
 
+    suspend fun setBlockYoutubeShorts(enabled: Boolean) {
+        dataStore.edit { it[Keys.BLOCK_YOUTUBE_SHORTS] = enabled }
+    }
+
+    suspend fun setBlockFacebookReels(enabled: Boolean) {
+        dataStore.edit { it[Keys.BLOCK_FACEBOOK_REELS] = enabled }
+    }
+
     suspend fun setIntruderSelfieConfig(enabled: Boolean, maxAttempts: Int) {
         dataStore.edit {
             it[Keys.INTRUDER_SELFIE_ENABLED] = enabled
@@ -111,6 +121,8 @@ class AppLockPreferencesDataStore @Inject constructor(
         val RELOCK_POLICY = stringPreferencesKey("relock_policy")
         val RELOCK_TIMEOUT_MINUTES = intPreferencesKey("relock_timeout_minutes")
         val STRICT_RECENTS_PROTECTION = booleanPreferencesKey("strict_recents_protection")
+        val BLOCK_YOUTUBE_SHORTS = booleanPreferencesKey("block_youtube_shorts")
+        val BLOCK_FACEBOOK_REELS = booleanPreferencesKey("block_facebook_reels")
         val INTRUDER_SELFIE_ENABLED = booleanPreferencesKey("intruder_selfie_enabled")
         val INTRUDER_MAX_ATTEMPTS = intPreferencesKey("intruder_max_attempts")
         val ANTI_UNINSTALL_ENABLED = booleanPreferencesKey("anti_uninstall_enabled")
