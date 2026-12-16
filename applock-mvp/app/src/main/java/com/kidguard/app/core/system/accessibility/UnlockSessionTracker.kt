@@ -2,6 +2,7 @@ package com.kidguard.app.core.system.accessibility
 
 import android.os.SystemClock
 import com.kidguard.app.domain.model.RelockPolicy
+import com.kidguard.app.domain.model.SecurityConfig
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -112,6 +113,17 @@ class UnlockSessionTracker constructor(
      */
     fun revokeAllSessions() {
         sessions.clear()
+    }
+
+    fun onPolicyChanged(previous: SecurityConfig, current: SecurityConfig) {
+        // A grant issued under a different policy must not bypass a fresh lock.
+        if (previous.isMasterProtectionEnabled != current.isMasterProtectionEnabled ||
+            previous.relockPolicy != current.relockPolicy ||
+            previous.relockTimeoutMinutes != current.relockTimeoutMinutes ||
+            previous.authMethod != current.authMethod
+        ) {
+            revokeAllSessions()
+        }
     }
 
     fun revokePackageSession(sessionKey: String) {

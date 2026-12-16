@@ -87,11 +87,16 @@ class OverlayLockManager @Inject constructor(
     @MainThread
     fun dismissExpiredAppLock() {
         val current = uiStateFlow.value ?: return
-        if (!current.isAntiTamperIntercept && current.customUnlockSessionKey == null &&
-            stateHolder.getLockedAppSnapshot(current.targetPackageName) == null
-        ) {
+        if (current.isAntiTamperIntercept) return
+        if (!stateHolder.getSecurityConfigSnapshot().isMasterProtectionEnabled) {
             dismissOverlay()
+            return
         }
+        val webKey = current.customUnlockSessionKey
+        if (webKey != null && stateHolder.isWebRuleActive(webKey.removePrefix("web:"))) return
+        val lock = stateHolder.getLockedAppSnapshot(current.targetPackageName)
+        if (lock == null) dismissOverlay()
+        else if (webKey != null) showLockOverlay(lock)
     }
 
     init {

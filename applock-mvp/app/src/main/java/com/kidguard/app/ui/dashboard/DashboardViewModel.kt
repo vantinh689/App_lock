@@ -215,6 +215,10 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
+    fun setKidModeTimer(minutes: Int?) {
+        viewModelScope.launch { toggleKidModeUseCase.setTimer(minutes) }
+    }
+
     fun updateKidModeSubOptions(
         blockTikTok: Boolean,
         blockHarmfulWeb: Boolean,

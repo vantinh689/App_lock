@@ -18,8 +18,9 @@ interface SettingsRepository {
     suspend fun setStrictRecentsProtectionEnabled(enabled: Boolean)
     suspend fun setBlockYoutubeShorts(enabled: Boolean)
     suspend fun setBlockFacebookReels(enabled: Boolean)
-    suspend fun setKidModeConfig(
-        enabled: Boolean,
+    suspend fun setKidModeEnabled(enabled: Boolean)
+    suspend fun setKidModeTimer(minutes: Int?)
+    suspend fun setKidModeOptions(
         blockTikTok: Boolean = true,
         blockHarmfulWeb: Boolean = true,
         blockShortVideos: Boolean = true,

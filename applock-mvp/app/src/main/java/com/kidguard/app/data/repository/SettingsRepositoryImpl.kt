@@ -5,12 +5,18 @@ import com.kidguard.app.domain.model.AuthMethod
 import com.kidguard.app.domain.model.RelockPolicy
 import com.kidguard.app.domain.model.SecurityConfig
 import com.kidguard.app.domain.repository.SettingsRepository
+import com.kidguard.app.di.ApplicationScope
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class SettingsRepositoryImpl @Inject constructor(
+    @ApplicationScope appScope: CoroutineScope,
     private val preferencesDataStore: AppLockPreferencesDataStore
 ) : SettingsRepository {
 
@@ -47,15 +53,29 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun setBlockFacebookReels(enabled: Boolean) =
         preferencesDataStore.setBlockFacebookReels(enabled)
 
-    override suspend fun setKidModeConfig(
-        enabled: Boolean,
+    init {
+        appScope.launch {
+            preferencesDataStore.kidModeDeadline.distinctUntilChanged().collectLatest { end ->
+                if (end == null) return@collectLatest
+                awaitExpiry(end, System::currentTimeMillis)
+                preferencesDataStore.expireKidMode(System.currentTimeMillis())
+            }
+        }
+    }
+
+    override suspend fun setKidModeEnabled(enabled: Boolean) =
+        preferencesDataStore.setKidModeEnabled(enabled)
+
+    override suspend fun setKidModeTimer(minutes: Int?) =
+        preferencesDataStore.setKidModeTimer(minutes)
+
+    override suspend fun setKidModeOptions(
         blockTikTok: Boolean,
         blockHarmfulWeb: Boolean,
         blockShortVideos: Boolean,
         blockAppInstalls: Boolean,
         lockGames: Boolean
-    ) = preferencesDataStore.setKidModeConfig(
-        enabled = enabled,
+    ) = preferencesDataStore.setKidModeOptions(
         blockTikTok = blockTikTok,
         blockHarmfulWeb = blockHarmfulWeb,
         blockShortVideos = blockShortVideos,

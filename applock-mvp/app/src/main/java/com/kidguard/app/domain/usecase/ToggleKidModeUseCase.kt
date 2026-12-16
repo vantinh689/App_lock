@@ -18,16 +18,11 @@ class ToggleKidModeUseCase @Inject constructor(
 ) {
 
     suspend fun setKidModeEnabled(enabled: Boolean) {
-        val current = settingsRepository.securityConfigFlow.first()
-        applyKidModePolicy(
-            enabled = enabled,
-            blockTikTok = current.kidModeBlockTikTok,
-            blockHarmfulWeb = current.kidModeBlockHarmfulWeb,
-            blockShortVideos = current.kidModeBlockShortVideos,
-            blockAppInstalls = current.kidModeBlockAppInstalls,
-            lockGames = current.kidModeLockGames
-        )
+        settingsRepository.setKidModeEnabled(enabled)
+        if (enabled) unlockSessionTracker.revokeAllSessions()
     }
+
+    suspend fun setTimer(minutes: Int?) = settingsRepository.setKidModeTimer(minutes)
 
     suspend fun updateSubOptions(
         blockTikTok: Boolean,
@@ -36,15 +31,12 @@ class ToggleKidModeUseCase @Inject constructor(
         blockAppInstalls: Boolean,
         lockGames: Boolean
     ) {
-        val current = settingsRepository.securityConfigFlow.first()
-        applyKidModePolicy(
-            enabled = current.kidModeEnabled,
-            blockTikTok = blockTikTok,
-            blockHarmfulWeb = blockHarmfulWeb,
-            blockShortVideos = blockShortVideos,
-            blockAppInstalls = blockAppInstalls,
-            lockGames = lockGames
+        settingsRepository.setKidModeOptions(
+            blockTikTok, blockHarmfulWeb, blockShortVideos, blockAppInstalls, lockGames
         )
+        if (settingsRepository.securityConfigFlow.first().kidModeEnabled) {
+            unlockSessionTracker.revokeAllSessions()
+        }
     }
 
     suspend fun lockAllInstalledGamesNow(): Int {
@@ -66,28 +58,5 @@ class ToggleKidModeUseCase @Inject constructor(
         lockedAppsRepository.upsertSuggestedApps(updates)
         unlockSessionTracker.revokeAllSessions()
         return updates.size
-    }
-
-    private suspend fun applyKidModePolicy(
-        enabled: Boolean,
-        blockTikTok: Boolean,
-        blockHarmfulWeb: Boolean,
-        blockShortVideos: Boolean,
-        blockAppInstalls: Boolean,
-        lockGames: Boolean
-    ) {
-        settingsRepository.setKidModeConfig(
-            enabled = enabled,
-            blockTikTok = blockTikTok,
-            blockHarmfulWeb = blockHarmfulWeb,
-            blockShortVideos = blockShortVideos,
-            blockAppInstalls = blockAppInstalls,
-            lockGames = lockGames
-        )
-
-        if (enabled) {
-            settingsRepository.setMasterProtectionEnabled(true)
-            unlockSessionTracker.revokeAllSessions()
-        }
     }
 }

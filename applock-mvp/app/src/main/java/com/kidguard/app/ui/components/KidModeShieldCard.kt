@@ -40,6 +40,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +64,7 @@ fun KidModeShieldCard(
     detectedGamesCount: Int,
     lockedAppLabels: List<String> = emptyList(),
     activeWebRules: List<String> = emptyList(),
+    onSetTimer: (Int?) -> Unit,
     onToggleKidMode: (Boolean) -> Unit,
     onUpdateSubOptions: (
         blockTikTok: Boolean,
@@ -74,6 +77,33 @@ fun KidModeShieldCard(
 ) {
     val semantic = VaultThemeExtras.semanticColors
     val isActive = config.kidModeEnabled
+    var choosingTimer by remember(isActive) { mutableStateOf(false) }
+    if (choosingTimer) {
+        AlertDialog(
+            onDismissRequest = { choosingTimer = false },
+            title = { Text("End Kid Mode automatically") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Only Kid Mode restrictions will end. Your saved app locks stay in place.")
+                    for (minutes in listOf(15, 30, 60, 120)) {
+                        TextButton(onClick = {
+                            choosingTimer = false
+                            onSetTimer(minutes)
+                        }) { Text("In $minutes minutes") }
+                    }
+                    if (config.kidModeUntilEpochMillis != null) {
+                        TextButton(onClick = {
+                            choosingTimer = false
+                            onSetTimer(null)
+                        }) { Text("Keep Kid Mode on without a timer") }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { choosingTimer = false }) { Text("Cancel") }
+            }
+        )
+    }
     var showDetailsDialog by remember { mutableStateOf(false) }
 
     val borderColor = if (isActive) {
@@ -182,6 +212,12 @@ fun KidModeShieldCard(
 
             AnimatedVisibility(visible = isActive) {
                 Column(modifier = Modifier.padding(top = 12.dp)) {
+                    val endTime = config.kidModeUntilEpochMillis?.let {
+                        android.text.format.DateFormat.getTimeFormat(LocalContext.current).format(java.util.Date(it))
+                    }
+                    OutlinedButton(onClick = { choosingTimer = true }) {
+                        Text(if (endTime == null) "Set Kid Mode timer" else "Ends at $endTime • Change timer")
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)

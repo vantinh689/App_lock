@@ -13,6 +13,7 @@ data class SecurityConfig(
     val strictRecentsProtectionEnabled: Boolean = true,
     val blockYoutubeShorts: Boolean = false,
     val blockFacebookReels: Boolean = false,
+    val kidModeUntilEpochMillis: Long? = null,
     val kidModeEnabled: Boolean = false,
     val kidModeBlockTikTok: Boolean = true,
     val kidModeBlockHarmfulWeb: Boolean = true,

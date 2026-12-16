@@ -31,6 +31,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -146,7 +147,10 @@ class AppLockAccessibilityService : AccessibilityService() {
         registerScreenReceiver()
         lockChanges?.cancel()
         lockChanges = CoroutineScope(Dispatchers.Main.immediate).launch {
-            stateHolder.lockedAppsMap.collect {
+            var previous = stateHolder.getSecurityConfigSnapshot()
+            combine(stateHolder.lockedAppsMap, stateHolder.securityConfig) { _, config -> config }.collect { config ->
+                unlockSessionTracker.onPolicyChanged(previous, config)
+                previous = config
                 overlayLockManager.dismissExpiredAppLock()
                 // A newly locked app may already be visible in split screen.
                 scheduleWindowCheck()

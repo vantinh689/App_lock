@@ -1,11 +1,37 @@
 package com.kidguard.app.core.system.accessibility
 
 import com.kidguard.app.domain.model.RelockPolicy
+import com.kidguard.app.domain.model.SecurityConfig
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UnlockSessionTrackerTest {
+    @Test
+    fun changedPolicyAndPauseClearBothAppAndWebSessions() {
+        val tracker = UnlockSessionTracker { 100L }
+        val original = SecurityConfig(relockPolicy = RelockPolicy.ON_SCREEN_OFF)
+        for (next in listOf(
+            original.copy(isMasterProtectionEnabled = false),
+            original.copy(relockPolicy = RelockPolicy.IMMEDIATELY)
+        )) {
+            tracker.grantUnlockSession("app")
+            tracker.grantUnlockSession("web:example.org", "browser")
+            tracker.onPolicyChanged(original, next)
+            assertFalse(tracker.isPackageCurrentlyUnlocked("app", next.relockPolicy, 1))
+            assertFalse(tracker.isPackageCurrentlyUnlocked("web:example.org", next.relockPolicy, 1))
+        }
+    }
+
+    @Test
+    fun changingKidModeTimerDoesNotResetManualSessions() {
+        val tracker = UnlockSessionTracker { 100L }
+        tracker.grantUnlockSession("app")
+        val active = SecurityConfig(kidModeEnabled = true)
+        tracker.onPolicyChanged(active, active.copy(kidModeUntilEpochMillis = 12345L))
+        assertTrue(tracker.isPackageCurrentlyUnlocked("app", active.relockPolicy, 1))
+    }
+
     @Test
     fun splitAndPopupSessionsFollowVisibilityAcrossFocusAndRotation() {
         val tracker = UnlockSessionTracker { 100L }

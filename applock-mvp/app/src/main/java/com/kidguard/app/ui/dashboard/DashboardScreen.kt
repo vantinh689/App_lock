@@ -170,6 +170,7 @@ fun DashboardScreen(
                         lockedAppLabels = state.kidModeLockedAppLabels,
                         activeWebRules = state.kidModeWebRules,
                         onToggleKidMode = viewModel::setKidModeEnabled,
+                        onSetTimer = viewModel::setKidModeTimer,
                         onUpdateSubOptions = viewModel::updateKidModeSubOptions
                     )
                 }

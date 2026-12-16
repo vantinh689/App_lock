@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kidguard.app.domain.model.AuthMethod
 import com.kidguard.app.domain.model.RelockPolicy
@@ -34,6 +35,9 @@ class AppLockPreferencesDataStore @Inject constructor(
             val authMethodName = prefs[Keys.AUTH_METHOD] ?: AuthMethod.NONE.name
             val relockPolicyName = prefs[Keys.RELOCK_POLICY] ?: RelockPolicy.IMMEDIATELY.name
 
+            val deadline = prefs[Keys.KID_MODE_UNTIL]
+            val active = prefs[Keys.KID_MODE_ENABLED] == true &&
+                (deadline == null || System.currentTimeMillis() < deadline)
             SecurityConfig(
                 isOnboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
                 hasAcceptedAccessibilityDisclosure = prefs[Keys.ACCESSIBILITY_DISCLOSURE_ACCEPTED] ?: false,
@@ -47,7 +51,8 @@ class AppLockPreferencesDataStore @Inject constructor(
                 strictRecentsProtectionEnabled = prefs[Keys.STRICT_RECENTS_PROTECTION] ?: true,
                 blockYoutubeShorts = prefs[Keys.BLOCK_YOUTUBE_SHORTS] ?: false,
                 blockFacebookReels = prefs[Keys.BLOCK_FACEBOOK_REELS] ?: false,
-                kidModeEnabled = prefs[Keys.KID_MODE_ENABLED] ?: false,
+                kidModeEnabled = active,
+                kidModeUntilEpochMillis = deadline.takeIf { active },
                 kidModeBlockTikTok = prefs[Keys.KID_MODE_BLOCK_TIKTOK] ?: true,
                 kidModeBlockHarmfulWeb = prefs[Keys.KID_MODE_BLOCK_HARMFUL_WEB] ?: true,
                 kidModeBlockShortVideos = prefs[Keys.KID_MODE_BLOCK_SHORT_VIDEOS] ?: true,
@@ -105,8 +110,40 @@ class AppLockPreferencesDataStore @Inject constructor(
         dataStore.edit { it[Keys.BLOCK_FACEBOOK_REELS] = enabled }
     }
 
-    suspend fun setKidModeConfig(
-        enabled: Boolean,
+    suspend fun setKidModeEnabled(enabled: Boolean) {
+        dataStore.edit {
+            it[Keys.KID_MODE_ENABLED] = enabled
+            it.remove(Keys.KID_MODE_UNTIL)
+            if (enabled) it[Keys.MASTER_PROTECTION_ENABLED] = true
+        }
+    }
+
+    suspend fun setKidModeTimer(minutes: Int?) {
+        require(minutes == null || minutes > 0)
+        dataStore.edit {
+            val now = System.currentTimeMillis()
+            if (it[Keys.KID_MODE_ENABLED] != true || (it[Keys.KID_MODE_UNTIL] ?: Long.MAX_VALUE) <= now) {
+                return@edit
+            }
+            if (minutes == null) it.remove(Keys.KID_MODE_UNTIL)
+            else it[Keys.KID_MODE_UNTIL] = now + minutes * 60_000L
+        }
+    }
+
+    val kidModeDeadline = dataStore.data.map { it[Keys.KID_MODE_UNTIL] }
+
+    suspend fun expireKidMode(now: Long) {
+        dataStore.edit {
+            // Recheck the saved deadline in case the user replaced or cancelled the timer.
+            val end = it[Keys.KID_MODE_UNTIL] ?: return@edit
+            if (end <= now) {
+                it[Keys.KID_MODE_ENABLED] = false
+                it.remove(Keys.KID_MODE_UNTIL)
+            }
+        }
+    }
+
+    suspend fun setKidModeOptions(
         blockTikTok: Boolean,
         blockHarmfulWeb: Boolean,
         blockShortVideos: Boolean,
@@ -114,7 +151,6 @@ class AppLockPreferencesDataStore @Inject constructor(
         lockGames: Boolean
     ) {
         dataStore.edit {
-            it[Keys.KID_MODE_ENABLED] = enabled
             it[Keys.KID_MODE_BLOCK_TIKTOK] = blockTikTok
             it[Keys.KID_MODE_BLOCK_HARMFUL_WEB] = blockHarmfulWeb
             it[Keys.KID_MODE_BLOCK_SHORT_VIDEOS] = blockShortVideos
@@ -147,6 +183,7 @@ class AppLockPreferencesDataStore @Inject constructor(
         val STRICT_RECENTS_PROTECTION = booleanPreferencesKey("strict_recents_protection")
         val BLOCK_YOUTUBE_SHORTS = booleanPreferencesKey("block_youtube_shorts")
         val BLOCK_FACEBOOK_REELS = booleanPreferencesKey("block_facebook_reels")
+        val KID_MODE_UNTIL = longPreferencesKey("kid_mode_until_epoch_millis")
         val KID_MODE_ENABLED = booleanPreferencesKey("kid_mode_enabled")
         val KID_MODE_BLOCK_TIKTOK = booleanPreferencesKey("kid_mode_block_tiktok")
         val KID_MODE_BLOCK_HARMFUL_WEB = booleanPreferencesKey("kid_mode_block_harmful_web")

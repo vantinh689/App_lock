@@ -85,6 +85,16 @@ class LockEngineStateHolder @Inject constructor(
         )
     }
 
+    fun isWebRuleActive(rule: String): Boolean {
+        val config = _securityConfig.value
+        if (rule in getEffectiveBlockedLinkRulesSnapshot()) return true
+        return config.kidModeEnabled && (
+            (config.kidModeBlockShortVideos && rule in HarmfulWebCatalog.SHORT_VIDEO_WEB_RULES) ||
+                (config.kidModeBlockHarmfulWeb &&
+                    (rule.startsWith("kid-shield: ") || rule in HarmfulWebCatalog.HARMFUL_AND_SIDELOAD_DOMAINS))
+            )
+    }
+
     fun getSecurityConfigSnapshot(): SecurityConfig = _securityConfig.value
 
     fun hasConfiguredCredentials(): Boolean = hasConfiguredCredentialsSnapshot
