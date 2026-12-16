@@ -48,6 +48,8 @@ class InstalledAppsScanner @Inject constructor(
     private val packageManager: PackageManager,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) {
+    // Bound concurrent package lookups and bitmap allocations during a fling.
+    private val iconDispatcher = ioDispatcher.limitedParallelism(2)
     private val iconCache = LruCache<String, ImageBitmap>(140)
     private val scanMutex = Mutex()
 
@@ -142,10 +144,11 @@ class InstalledAppsScanner @Inject constructor(
 
     suspend fun loadAppIconBitmap(packageName: String): ImageBitmap? {
         iconCache.get(packageName)?.let { return it }
-        return withContext(ioDispatcher) {
+        return withContext(iconDispatcher) {
             iconCache.get(packageName) ?: runCatching {
                 val drawable = packageManager.getApplicationIcon(packageName)
                 drawable.toBitmap(width = 96, height = 96).asImageBitmap().also { bmp ->
+                    bmp.prepareToDraw()
                     iconCache.put(packageName, bmp)
                 }
             }.getOrNull()

@@ -34,6 +34,12 @@ android {
         debug {
             isMinifyEnabled = false
         }
+        // Use the local debug key for in-place performance testing on developer devices.
+        create("performance") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
 
     compileOptions {

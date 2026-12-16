@@ -165,6 +165,12 @@ class AppLockAccessibilityService : AccessibilityService() {
             return
         }
 
+        // Dashboard row updates cannot change which other windows are visible.
+        // Keep processing window and foreground changes, including split-screen changes.
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+            event.packageName?.toString() == packageName
+        ) return
+
         // Never render overlays while the Android OS lockscreen/keyguard is active
         if (!powerManager.isInteractive || keyguardManager.isKeyguardLocked) {
             return
