@@ -1,0 +1,11 @@
+{
+  "Progress": "Describe verified work",
+  "Incomplete": "List unfinished scope",
+  "Files": "List paths",
+  "Decisions": "Reference decisions",
+  "Tests": "UNTESTED",
+  "Issues": "List issues",
+  "Blockers": "List blockers",
+  "Recommended": "Task ID or none",
+  "Next": "Exact next step"
+}

@@ -1,0 +1,21 @@
+# Handover
+
+- Session: 2026-12-18T145414Z-4a628ca3265b
+- Agent: Codex
+- Model: gpt-6.1-sol
+- Branch: v2_new
+- Base: 337823dfc92e7092bc8c4df8d75bc1289f6ec6c4
+- Task: APP-001
+- Timestamp: 2026-12-18T14:55:33Z
+- Commit: 337823dfc92e7092bc8c4df8d75bc1289f6ec6c4
+- Objective: Manifest marks BootCompletedReceiver directBootAware; Hilt injects LockEngineStateHolder backed by Room and preference storage. Pre-unlock behavior is unverified.
+- Status: TESTING
+- Progress: Installed APP-001 debug APK in place on Samsung API 31; confirmed activity startup, Accessibility rebind, AppOps and installed manifest.
+- Incomplete: First-unlock reboot verification and timer/overlay UI checks.
+- Files: .ai/DEVICE_TESTS.md and shared session records.
+- Decisions: Preserved existing app data and PIN gate. No reboot during possibly device-hosted workspace session.
+- Tests: PASS adb install -r and startup smoke checks. Reboot and timer acceptance not run. APK predates APP-004.
+- Issues: Older crash history predates this install; no causality assigned.
+- Blockers: Owner must unlock existing Master PIN gate locally; reboot requires resumable device-host session.
+- Recommended: APP-001
+- Next: After owner unlocks app, continue timer/overlay checks; prepare persistent restart instructions before reboot.

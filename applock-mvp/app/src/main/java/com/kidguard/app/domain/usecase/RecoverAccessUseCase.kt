@@ -3,6 +3,7 @@ package com.kidguard.app.domain.usecase
 import com.kidguard.app.domain.model.AuthMethod
 import com.kidguard.app.domain.repository.AuthRepository
 import com.kidguard.app.domain.repository.SettingsRepository
+import kotlinx.coroutines.CancellationException
 import java.util.Arrays
 import javax.inject.Inject
 
@@ -22,6 +23,7 @@ class RecoverAccessUseCase @Inject constructor(
             }
         } catch (t: Throwable) {
             Arrays.fill(newPin, '\u0000')
+            if (t is CancellationException) throw t
             Result.failure(t)
         }
     }
@@ -38,6 +40,7 @@ class RecoverAccessUseCase @Inject constructor(
             }
         } catch (t: Throwable) {
             Arrays.fill(newPin, '\u0000')
+            if (t is CancellationException) throw t
             Result.failure(t)
         }
     }

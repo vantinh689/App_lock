@@ -3,38 +3,42 @@ package com.kidguard.app.core.system.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.UserManager
 import com.kidguard.app.core.system.accessibility.LockEngineStateHolder
 import com.kidguard.app.core.system.accessibility.UnlockSessionTracker
 import com.kidguard.app.core.system.tamper.AntiTamperSessionManager
-import dagger.hilt.android.AndroidEntryPoint
-import javax.inject.Inject
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 
-/**
- * Warms in-memory lock snapshots and clears any stale session tokens upon device boot or app upgrade.
- */
-@AndroidEntryPoint
+/** Defers credential-protected storage initialization until the user has unlocked. */
 class BootCompletedReceiver : BroadcastReceiver() {
-
-    @Inject
-    lateinit var unlockSessionTracker: UnlockSessionTracker
-
-    @Inject
-    lateinit var lockEngineStateHolder: LockEngineStateHolder
-
-    @Inject
-    lateinit var antiTamperSessionManager: AntiTamperSessionManager
+    @EntryPoint
+    @InstallIn(SingletonComponent::class)
+    interface BootDependencies {
+        fun unlockSessionTracker(): UnlockSessionTracker
+        fun lockEngineStateHolder(): LockEngineStateHolder
+        fun antiTamperSessionManager(): AntiTamperSessionManager
+    }
 
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
-        if (
-            action == Intent.ACTION_BOOT_COMPLETED ||
-            action == Intent.ACTION_LOCKED_BOOT_COMPLETED ||
-            action == Intent.ACTION_MY_PACKAGE_REPLACED
-        ) {
-            unlockSessionTracker.revokeAllSessions()
-            antiTamperSessionManager.revokeAdminSession()
-            // Accessing lockEngineStateHolder ensures Singleton pre-warms locked app cache early
-            lockEngineStateHolder.getSecurityConfigSnapshot()
-        }
+        if (action !in SUPPORTED_ACTIONS) return
+        // Resolve the Hilt graph only after this check. Field injection happens too early.
+        if (!context.getSystemService(UserManager::class.java).isUserUnlocked) return
+        val dependencies = EntryPointAccessors.fromApplication(
+            context.applicationContext, BootDependencies::class.java
+        )
+        dependencies.unlockSessionTracker().revokeAllSessions()
+        dependencies.antiTamperSessionManager().revokeAdminSession()
+        dependencies.lockEngineStateHolder().getSecurityConfigSnapshot()
+    }
+
+    private companion object {
+        val SUPPORTED_ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED
+        )
     }
 }

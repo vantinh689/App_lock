@@ -129,12 +129,10 @@
         <!-- Boot & package update receiver for re-lock state enforcement -->
         <receiver
             android:name=".core.system.receiver.BootCompletedReceiver"
-            android:directBootAware="true"
             android:enabled="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>

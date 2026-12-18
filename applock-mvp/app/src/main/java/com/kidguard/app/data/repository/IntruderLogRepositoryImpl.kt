@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import java.util.Arrays
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -51,17 +52,21 @@ class IntruderLogRepositoryImpl @Inject constructor(
             Result.success(entity.copy(id = insertedId).toDomain())
         } catch (t: Throwable) {
             Arrays.fill(rawJpegBytes, 0.toByte())
+            if (t is CancellationException) throw t
             Result.failure(t)
         }
     }
 
     override suspend fun decryptIntruderPhoto(log: IntruderLog): Result<ByteArray> =
         withContext(ioDispatcher) {
-            runCatching {
-                encryptedMediaVault.decryptPhoto(
+            try {
+                Result.success(encryptedMediaVault.decryptPhoto(
                     encryptedFilePath = log.encryptedPhotoPath,
                     associatedPackageName = log.targetPackageName
-                )
+                ))
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                Result.failure(t)
             }
         }
 
